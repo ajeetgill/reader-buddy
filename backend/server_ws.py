@@ -65,6 +65,14 @@ async def handle_tts_request(websocket, message):
         
         logger.info(f"TTS request - Voice: {voice}, Speed: {speed}, Text length: {len(text)}")
         
+        # Validate voice
+        valid_voices = ['af_bella', 'af_nicole', 'af_sarah', 'af_sky', 'am_adam', 
+                       'am_michael', 'bf_emma', 'bf_isabella', 'bm_george', 
+                       'bm_lewis', 'af_heart']
+        if voice not in valid_voices:
+            logger.warning(f"Invalid voice '{voice}', defaulting to 'af_bella'")
+            voice = 'af_bella'
+        
         # Get TTS pipeline
         pipeline = get_tts_pipeline()
         
@@ -72,7 +80,7 @@ async def handle_tts_request(websocket, message):
         try:
             # Process text through the pipeline
             audio_samples = []
-            for result in pipeline(text, voice="af_heart", speed=speed):
+            for result in pipeline(text, voice=voice, speed=speed):
                 if result.output and result.output.audio is not None:
                     audio_samples.append(result.output.audio.cpu().numpy())
             

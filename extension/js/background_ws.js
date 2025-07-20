@@ -146,7 +146,7 @@ async function checkBackendStatus() {
 }
 
 // Send text to TTS backend via WebSocket
-function sendToTTS(text, tabId) {
+function sendToTTS(text, tabId, voice = 'af_bella', speed = 1.0) {
   if (!isConnected || !socket || socket.readyState !== WebSocket.OPEN) {
     console.error('WebSocket not connected');
     chrome.tabs.sendMessage(tabId, {
@@ -175,13 +175,13 @@ function sendToTTS(text, tabId) {
   const message = {
     type: 'tts',
     text: text,
-    voice: 'af_bella', // Default voice
-    speed: 1.0,
+    voice: voice,
+    speed: speed,
     requestId: requestId
   };
   
   socket.send(JSON.stringify(message));
-  console.log('Sent TTS request:', requestId);
+  console.log('Sent TTS request:', requestId, 'Voice:', voice, 'Speed:', speed);
   
   // Timeout after 30 seconds
   setTimeout(() => {
@@ -210,7 +210,7 @@ chrome.runtime.onInstalled.addListener(() => {
 // Handle context menu clicks
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === 'reader-buddy-read' && info.selectionText) {
-    sendToTTS(info.selectionText, tab.id);
+    sendToTTS(info.selectionText, tab.id, 'af_bella', 1.0);
   }
 });
 
@@ -221,10 +221,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'readText') {
     // Get tab ID from sender (content script) or request (popup)
     const tabId = sender.tab?.id || request.tabId;
-    console.log('readText received - Tab ID:', tabId, 'Text length:', request.text?.length);
+    const voice = request.voice || 'af_bella';
+    const speed = request.speed || 1.0;
+    console.log('readText received - Tab ID:', tabId, 'Text length:', request.text?.length, 'Voice:', voice, 'Speed:', speed);
     
     if (tabId) {
-      sendToTTS(request.text, tabId);
+      sendToTTS(request.text, tabId, voice, speed);
       sendResponse({ success: true });
     } else {
       console.error('No tab ID found for readText request');

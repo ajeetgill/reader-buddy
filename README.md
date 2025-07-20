@@ -31,8 +31,10 @@ cd reader-buddy
 cd backend
 ./setup_macos.sh
 
-# Start the server
-./start_server.sh
+# Start the server (choose one)
+./start_server.sh     # HTTP version
+# OR
+./start_ws.sh         # WebSocket version (recommended - better performance)
 ```
 
 ### Quick Start (Linux)
@@ -46,8 +48,10 @@ cd reader-buddy
 cd backend
 ./setup.sh
 
-# Start the server
-./start_server.sh
+# Start the server (choose one)
+./start_server.sh     # HTTP version
+# OR
+./start_ws.sh         # WebSocket version (recommended - better performance)
 ```
 
 ### 3. Start Development
@@ -66,10 +70,12 @@ reader-buddy/
 ├── How-to-use.md            # End-user documentation
 ├── backend/                  # Python Flask server
 │   ├── requirements.txt      # Python dependencies
-│   ├── server.py            # Flask server with Kokoro TTS
+│   ├── server.py            # HTTP Flask server with Kokoro TTS
+│   ├── server_ws.py         # WebSocket server (recommended)
 │   ├── setup.sh             # Linux setup script
 │   ├── setup_macos.sh       # macOS setup script
-│   └── start_server.sh      # Server startup script
+│   ├── start_server.sh      # HTTP server startup script
+│   └── start_ws.sh          # WebSocket server startup script
 ├── extension/               # Chrome extension files
 │   ├── manifest.json        # Extension configuration
 │   ├── popup.html          # Extension popup UI
@@ -77,7 +83,8 @@ reader-buddy/
 │   │   ├── popup.css       # Popup styles
 │   │   └── content.css     # Content script styles
 │   ├── js/                 # JavaScript files
-│   │   ├── background.js   # Service worker
+│   │   ├── background.js   # HTTP service worker
+│   │   ├── background_ws.js # WebSocket service worker
 │   │   ├── content.js      # Content script
 │   │   └── popup.js        # Popup script
 │   └── images/             # Extension icons
@@ -188,6 +195,7 @@ reader-buddy/
 
 ### Completed Features
 - [x] Flask backend server with Kokoro TTS integration
+- [x] WebSocket server for better performance (recommended)
 - [x] Chrome extension with Manifest V3
 - [x] Text selection with floating speaker button
 - [x] Right-click context menu integration
@@ -200,6 +208,7 @@ reader-buddy/
 - [x] 11 voice options available in backend
 - [x] Speed control (0.5x-2.0x) in backend
 - [x] End-user documentation
+- [x] WebSocket support with automatic reconnection
 
 ### Pending Features
 - [ ] Voice selection UI in popup

@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+import os
+import io
+import json
+import base64
+import asyncio
+import logging
+import websockets
+from flask import Flask, jsonify
+from flask_cors import CORS
+import soundfile as sf
+import numpy as np
+from kokoro import KPipeline
+from threading import Thread
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+app = Flask(__name__)
+CORS(app, resources={
+    r"/*": {
+        "origins": ["chrome-extension://*", "http://localhost:*"],
+        "methods": ["GET", "POST", "OPTIONS"],
+        "allow_headers": ["Content-Type"]
+    }
+})
+
+# TTS pipeline instance
+tts_pipeline = None
+
+def get_tts_pipeline():
+    """Get or create the TTS pipeline"""
+    global tts_pipeline
+    if tts_pipeline is None:
+        logger.info("Loading TTS pipeline...")
+        tts_pipeline = KPipeline(lang_code='a')  # American English
+        logger.info("TTS pipeline loaded successfully")
+    return tts_pipeline
+
+@app.route('/health', methods=['GET'])
+def health():
+    """Health check endpoint"""
+    return jsonify({
+        "status": "ok",
+        "service": "Reader Buddy TTS Backend (WebSocket)",
+        "websocket": True
+    })
+
+async def handle_tts_request(websocket, message):
+    """Handle TTS request via WebSocket"""
+    try:
+        data = json.loads(message)
+        text = data.get('text', '')
+        voice = data.get('voice', 'af_bella')
+        speed = data.get('speed', 1.0)
+        request_id = data.get('requestId', '')
+        
+        if not text:
+            await websocket.send(json.dumps({
+                'type': 'error',
+                'error': 'No text provided',
+                'requestId': request_id
+            }))
+            return
+        
+        logger.info(f"TTS request - Voice: {voice}, Speed: {speed}, Text length: {len(text)}")
+        
+        # Get TTS pipeline
+        pipeline = get_tts_pipeline()
+        
+        # Generate speech
+        try:
+            # Process text through the pipeline
+            audio_samples = []
+            for result in pipeline(text, voice="af_heart", speed=speed):
+                if result.output and result.output.audio is not None:
+                    audio_samples.append(result.output.audio.cpu().numpy())
+            
+            if not audio_samples:
+                raise ValueError("No audio generated")
+            
+            # Concatenate all audio samples
+            audio_data = np.concatenate(audio_samples)
+            
+            # Convert to WAV format
+            with io.BytesIO() as wav_buffer:
+                sf.write(wav_buffer, audio_data, 24000, format='WAV')
+                wav_buffer.seek(0)
+                audio_bytes = wav_buffer.read()
+            
+            # Convert to base64 for transmission
+            audio_base64 = base64.b64encode(audio_bytes).decode('utf-8')
+            
+            # Send audio data back to client
+            await websocket.send(json.dumps({
+                'type': 'audio',
+                'audio': f'data:audio/wav;base64,{audio_base64}',
+                'requestId': request_id,
+                'text': text
+            }))
+            
+            logger.info(f"Audio generated successfully, size: {len(audio_bytes)} bytes")
+            
+        except Exception as e:
+            logger.error(f"TTS generation error: {str(e)}")
+            await websocket.send(json.dumps({
+                'type': 'error',
+                'error': f'TTS generation failed: {str(e)}',
+                'requestId': request_id
+            }))
+            
+    except Exception as e:
+        logger.error(f"Request handling error: {str(e)}")
+        await websocket.send(json.dumps({
+            'type': 'error',
+            'error': f'Request failed: {str(e)}',
+            'requestId': request_id
+        }))
+
+async def handle_websocket(websocket):
+    """Handle WebSocket connections"""
+    logger.info(f"Client connected from {websocket.remote_address}")
+    
+    try:
+        # Send connection confirmation
+        await websocket.send(json.dumps({
+            'type': 'connected',
+            'message': 'Connected to TTS server'
+        }))
+        
+        # Handle messages
+        async for message in websocket:
+            try:
+                data = json.loads(message)
+                msg_type = data.get('type', '')
+                
+                if msg_type == 'tts':
+                    await handle_tts_request(websocket, message)
+                elif msg_type == 'ping':
+                    await websocket.send(json.dumps({'type': 'pong'}))
+                elif msg_type == 'get_voices':
+                    voices = [
+                        {'id': 'af_bella', 'name': 'Bella (American Female)'},
+                        {'id': 'af_nicole', 'name': 'Nicole (American Female)'},
+                        {'id': 'af_sarah', 'name': 'Sarah (American Female)'},
+                        {'id': 'af_sky', 'name': 'Sky (American Female)'},
+                        {'id': 'am_adam', 'name': 'Adam (American Male)'},
+                        {'id': 'am_michael', 'name': 'Michael (American Male)'},
+                        {'id': 'bf_emma', 'name': 'Emma (British Female)'},
+                        {'id': 'bf_isabella', 'name': 'Isabella (British Female)'},
+                        {'id': 'bm_george', 'name': 'George (British Male)'},
+                        {'id': 'bm_lewis', 'name': 'Lewis (British Male)'},
+                        {'id': 'af_heart', 'name': 'Heart (American Female)'}
+                    ]
+                    await websocket.send(json.dumps({
+                        'type': 'voices',
+                        'voices': voices
+                    }))
+                    
+            except json.JSONDecodeError:
+                await websocket.send(json.dumps({
+                    'type': 'error',
+                    'error': 'Invalid JSON message'
+                }))
+            except Exception as e:
+                logger.error(f"Message handling error: {str(e)}")
+                
+    except websockets.exceptions.ConnectionClosed:
+        logger.info(f"Client disconnected from {websocket.remote_address}")
+    except Exception as e:
+        logger.error(f"WebSocket error: {str(e)}")
+
+def run_flask():
+    """Run Flask server for health checks"""
+    app.run(host='0.0.0.0', port=8000, debug=False)
+
+async def main():
+    """Main async function"""
+    # Start Flask in a separate thread for health checks
+    flask_thread = Thread(target=run_flask, daemon=True)
+    flask_thread.start()
+    
+    # Start WebSocket server
+    logger.info("Starting WebSocket server on ws://localhost:8001")
+    async with websockets.serve(handle_websocket, "localhost", 8001):
+        await asyncio.Future()  # Run forever
+
+if __name__ == '__main__':
+    logger.info("Starting Reader Buddy WebSocket server...")
+    asyncio.run(main())

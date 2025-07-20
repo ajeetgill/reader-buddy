@@ -3,6 +3,7 @@
 
 let currentAudio = null;
 let floatingButton = null;
+let selectedTextCache = null;
 
 // Create floating button for selected text
 function createFloatingButton(x, y) {
@@ -20,13 +21,24 @@ function createFloatingButton(x, y) {
   floatingButton.style.left = `${x}px`;
   floatingButton.style.top = `${y}px`;
   
-  floatingButton.addEventListener('click', () => {
-    const selectedText = window.getSelection().toString().trim();
-    if (selectedText) {
+  // Use mousedown instead of click to capture before selection is lost
+  floatingButton.addEventListener('mousedown', (e) => {
+    e.preventDefault(); // Prevent text deselection
+    e.stopPropagation();
+    
+    const textToRead = selectedTextCache || window.getSelection().toString().trim();
+    if (textToRead) {
       showStatus('Generating speech...');
+      
+      // Send message to background script
       chrome.runtime.sendMessage({
         action: 'readText',
-        text: selectedText
+        text: textToRead
+      }, (response) => {
+        if (chrome.runtime.lastError) {
+          showError('Failed to communicate with extension. Please reload the page.');
+          hideStatus();
+        }
       });
     }
     removeFloatingButton();
@@ -40,14 +52,23 @@ function removeFloatingButton() {
   if (floatingButton) {
     floatingButton.remove();
     floatingButton = null;
+    selectedTextCache = null;
   }
 }
 
 // Handle text selection
 document.addEventListener('mouseup', (e) => {
+  // Don't show button if clicking on the button itself
+  if (e.target.closest('.reader-buddy-floating-button')) {
+    return;
+  }
+  
   setTimeout(() => {
     const selectedText = window.getSelection().toString().trim();
     if (selectedText && selectedText.length > 0) {
+      // Cache the selected text
+      selectedTextCache = selectedText;
+      
       // Get selection coordinates
       const selection = window.getSelection();
       const range = selection.getRangeAt(0);
@@ -64,9 +85,10 @@ document.addEventListener('mouseup', (e) => {
   }, 10);
 });
 
-// Hide button when clicking elsewhere
-document.addEventListener('mousedown', (e) => {
-  if (!e.target.closest('.reader-buddy-floating-button')) {
+// Hide button when selection is cleared
+document.addEventListener('selectionchange', () => {
+  const selectedText = window.getSelection().toString().trim();
+  if (!selectedText && floatingButton) {
     removeFloatingButton();
   }
 });

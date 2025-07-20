@@ -40,18 +40,18 @@ fi
 
 # Install Python dependencies
 echo "Installing Python dependencies..."
-pip install flask flask-cors
-pip install numpy
-pip install soundfile
-pip install torch --index-url https://download.pytorch.org/whl/cpu
-pip install kokoro
+pip install -r requirements.txt --index-url https://download.pytorch.org/whl/cpu
 
 echo ""
 echo "Setup complete!"
 echo ""
-echo "To start the server:"
-echo "  cd backend"
+echo "To start the server, choose one:"
+echo "  ./start_server.sh    # HTTP server"
+echo "  ./start_ws.sh        # WebSocket server (recommended)"
+echo ""
+echo "Or manually:"
 echo "  source venv/bin/activate"
-echo "  python server.py"
+echo "  python server.py     # HTTP server"
+echo "  python server_ws.py  # WebSocket server"
 echo ""
 echo "Note: The first run will download voice models (~50-100MB per voice)"

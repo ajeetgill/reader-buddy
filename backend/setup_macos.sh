@@ -31,17 +31,16 @@ pip install --upgrade pip
 
 # Install Python dependencies
 echo "📦 Installing Python packages..."
-pip install flask flask-cors
-pip install numpy soundfile
-pip install torch --index-url https://download.pytorch.org/whl/cpu
-pip install kokoro
+pip install -r requirements.txt --index-url https://download.pytorch.org/whl/cpu
 
 echo ""
 echo "✅ Setup complete!"
 echo ""
-echo "To start the server:"
-echo "  ./start_server.sh"
+echo "To start the server, choose one:"
+echo "  ./start_server.sh    # HTTP server"
+echo "  ./start_ws.sh        # WebSocket server (recommended)"
 echo ""
 echo "Or manually:"
 echo "  source venv/bin/activate"
-echo "  python server.py"
+echo "  python server.py     # HTTP server"
+echo "  python server_ws.py  # WebSocket server"

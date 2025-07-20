@@ -50,12 +50,14 @@ cd reader-buddy
    - Install all Python packages including Kokoro TTS
    - Use CPU-optimized PyTorch to minimize download size
 
-3. Start the TTS server:
+3. Start the TTS server (choose one):
    ```bash
-   ./start_server.sh
+   ./start_server.sh    # Standard HTTP server
+   # OR
+   ./start_ws.sh        # WebSocket server (recommended for better performance)
    ```
    
-   The server will start on `http://localhost:8000`. Keep this terminal window open.
+   The server will start on `http://localhost:8000` (health check) and `ws://localhost:8001` (WebSocket) if using WebSocket version. Keep this terminal window open.
    
    **Note**: The first time you use a voice, Kokoro will download the model files (~50-100MB per voice). This is a one-time download per voice.
 

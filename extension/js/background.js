@@ -67,6 +67,12 @@ async function sendToTTS(text, tabId) {
         chrome.tabs.sendMessage(tabId, {
           action: 'playAudio',
           audioUrl: base64data
+        }, (response) => {
+          if (chrome.runtime.lastError) {
+            console.error('Error sending audio to tab:', chrome.runtime.lastError);
+          } else {
+            console.log('Audio sent successfully');
+          }
         });
       };
       reader.readAsDataURL(audioBlob);
@@ -86,9 +92,20 @@ async function sendToTTS(text, tabId) {
 // Handle messages from content scripts and popup
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'readText') {
-    const tabId = sender.tab ? sender.tab.id : request.tabId;
-    sendToTTS(request.text, tabId);
-    sendResponse({ success: true });
+    // Get tab ID from sender (content script) or request (popup)
+    const tabId = sender.tab?.id || request.tabId;
+    
+    if (tabId) {
+      // Call sendToTTS and wait for it to complete
+      sendToTTS(request.text, tabId).then(() => {
+        sendResponse({ success: true });
+      }).catch((error) => {
+        sendResponse({ success: false, error: error.message });
+      });
+    } else {
+      sendResponse({ success: false, error: 'No tab ID found' });
+    }
+    return true; // Keep message channel open for async response
   } else if (request.action === 'checkBackend') {
     checkBackendStatus().then(status => {
       sendResponse({ isRunning: status });

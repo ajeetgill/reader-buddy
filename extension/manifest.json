@@ -9,10 +9,11 @@
     "contextMenus"
   ],
   "host_permissions": [
-    "http://localhost:8000/*"
+    "http://localhost:8000/*",
+    "ws://localhost:8001/*"
   ],
   "background": {
-    "service_worker": "js/background.js"
+    "service_worker": "js/background_ws.js"
   },
   "content_scripts": [
     {

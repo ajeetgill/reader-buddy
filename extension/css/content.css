@@ -28,6 +28,8 @@
   display: flex;
   align-items: center;
   gap: 5px;
+  pointer-events: auto; /* Ensure button is clickable */
+  user-select: none; /* Prevent text selection on button */
 }
 
 .reader-buddy-floating-button:hover {

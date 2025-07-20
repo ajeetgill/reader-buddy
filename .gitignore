@@ -1,0 +1,38 @@
+# Python
+backend/venv/
+backend/__pycache__/
+backend/*.pyc
+backend/*.pyo
+backend/*.pyd
+backend/.Python
+backend/pip-log.txt
+backend/pip-delete-this-directory.txt
+
+# Kokoro model cache
+backend/.cache/
+backend/models/
+backend/voices/
+
+# Reference repos
+reference/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Logs
+*.log
+
+# Extension build
+extension.zip
+extension.crx
+extension.pem
+
+# Node modules (if you add any later)
+node_modules/

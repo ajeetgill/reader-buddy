@@ -7,8 +7,19 @@ let selectedTextCache = null;
 let widgetPosition = { x: null, y: null };
 let isDragging = false;
 let dragOffset = { x: 0, y: 0 };
-let isPlaying = false;
-let isPaused = false;
+
+// Unified audio state management
+const AudioState = {
+  STOPPED: 'stopped',
+  PLAYING: 'playing',
+  PAUSED: 'paused',
+  LOADING: 'loading'
+};
+
+let audioState = AudioState.STOPPED;
+let lastButtonClickTime = 0;
+const BUTTON_DEBOUNCE_MS = 300;
+
 let currentSpeed = 1.0;
 let currentVoice = 'af_bella';
 let currentVolume = 1.0;
@@ -82,33 +93,86 @@ function createFloatingWidget(x, y) {
   const theme = getTheme();
   floatingWidget.setAttribute('data-theme', theme);
   
-  // Set position
+  // Set position (convert to viewport coordinates)
   if (userPreferences.position) {
     floatingWidget.style.left = `${userPreferences.position.x}px`;
     floatingWidget.style.top = `${userPreferences.position.y}px`;
   } else {
-    floatingWidget.style.left = `${x}px`;
-    floatingWidget.style.top = `${y}px`;
+    // Convert document coordinates to viewport coordinates
+    const viewportX = x - window.scrollX;
+    const viewportY = y - window.scrollY;
+    floatingWidget.style.left = `${viewportX}px`;
+    floatingWidget.style.top = `${viewportY}px`;
   }
   
   floatingWidget.innerHTML = `
     <div class="widget-header">
-      <div class="widget-drag-handle">⋮⋮</div>
-      <span class="widget-title">Reader Buddy</span>
-      <button class="widget-minimize" aria-label="Minimize">➖</button>
-      <button class="widget-close" aria-label="Close">✖</button>
+      <div class="widget-drag-handle">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+          <circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/>
+          <circle cx="5" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="5" cy="19" r="2"/>
+          <circle cx="19" cy="5" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="19" cy="19" r="2"/>
+        </svg>
+      </div>
+      <span class="widget-title">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: middle; margin-right: 6px;">
+          <path d="M12 2L2 7v10c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-10-5z"/>
+          <path d="M9 12l2 2 4-4"/>
+        </svg>
+        Reader Buddy
+      </span>
+      <button class="widget-minimize" aria-label="Minimize">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="5" y1="12" x2="19" y2="12"/>
+        </svg>
+      </button>
+      <button class="widget-close" aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
     </div>
     
     <div class="widget-content">
       <!-- Audio controls -->
       <div class="audio-controls">
-        <button class="control-btn btn-skip-back" aria-label="Skip backward 5 seconds">⏪</button>
-        <button class="control-btn btn-play-pause" aria-label="Play">
-          <span class="play-icon">▶️</span>
-          <span class="pause-icon" style="display: none;">⏸️</span>
+        <button class="control-btn btn-skip-back" aria-label="Skip backward 5 seconds">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="19,20 9,12 19,4"/>
+            <line x1="5" y1="19" x2="5" y2="5"/>
+          </svg>
         </button>
-        <button class="control-btn btn-stop" aria-label="Stop">⏹️</button>
-        <button class="control-btn btn-skip-forward" aria-label="Skip forward 5 seconds">⏩</button>
+        <button class="control-btn btn-play-pause" aria-label="Play">
+          <span class="play-icon">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+              <polygon points="5,3 19,12 5,21"/>
+            </svg>
+          </span>
+          <span class="pause-icon" style="display: none;">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+              <rect x="6" y="4" width="4" height="16"/>
+              <rect x="14" y="4" width="4" height="16"/>
+            </svg>
+          </span>
+          <span class="loading-icon" style="display: none;">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 12a9 9 0 11-6.219-8.56">
+                <animateTransform attributeName="transform" type="rotate" values="0 12 12;360 12 12" dur="1s" repeatCount="indefinite"/>
+              </path>
+            </svg>
+          </span>
+        </button>
+        <button class="control-btn btn-stop" aria-label="Stop">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="6" y="6" width="12" height="12"/>
+          </svg>
+        </button>
+        <button class="control-btn btn-skip-forward" aria-label="Skip forward 5 seconds">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="5,4 15,12 5,20"/>
+            <line x1="19" y1="5" x2="19" y2="19"/>
+          </svg>
+        </button>
       </div>
       
       <!-- Progress bar -->
@@ -155,14 +219,47 @@ function createFloatingWidget(x, y) {
     </div>
     
     <div class="widget-minimized" style="display: none;">
-      <div class="widget-drag-handle-mini">⋮⋮</div>
-      <button class="btn-expand" aria-label="Expand">🧩</button>
-      <button class="btn-play-pause-mini" aria-label="Play">
-        <span class="play-icon">▶️</span>
-        <span class="pause-icon" style="display: none;">⏸️</span>
+      <div class="widget-drag-handle-mini">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+          <circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/>
+        </svg>
+      </div>
+      <button class="btn-expand" aria-label="Expand">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="15,3 21,3 21,9"/><polyline points="9,21 3,21 3,15"/>
+          <line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>
+        </svg>
       </button>
-      <button class="btn-stop-mini" aria-label="Stop">⏹️</button>
-      <button class="btn-close-mini" aria-label="Close">✖</button>
+      <button class="btn-play-pause-mini" aria-label="Play">
+        <span class="play-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+            <polygon points="5,3 19,12 5,21"/>
+          </svg>
+        </span>
+        <span class="pause-icon" style="display: none;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="6" y="4" width="4" height="16"/>
+            <rect x="14" y="4" width="4" height="16"/>
+          </svg>
+        </span>
+        <span class="loading-icon" style="display: none;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12a9 9 0 11-6.219-8.56">
+              <animateTransform attributeName="transform" type="rotate" values="0 12 12;360 12 12" dur="1s" repeatCount="indefinite"/>
+            </path>
+          </svg>
+        </span>
+      </button>
+      <button class="btn-stop-mini" aria-label="Stop">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+          <rect x="6" y="6" width="12" height="12"/>
+        </svg>
+      </button>
+      <button class="btn-close-mini" aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
     </div>
   `;
   
@@ -186,12 +283,19 @@ function createFloatingWidget(x, y) {
 function setupWidgetEventListeners() {
   if (!floatingWidget) return;
   
-  // Drag functionality
-  const dragHandle = floatingWidget.querySelector('.widget-drag-handle');
-  if (dragHandle) {
-    dragHandle.addEventListener('mousedown', startDragging);
+  // Drag functionality - make entire header draggable
+  const widgetHeader = floatingWidget.querySelector('.widget-header');
+  if (widgetHeader) {
+    widgetHeader.addEventListener('mousedown', (e) => {
+      // Don't start dragging if clicking on buttons
+      if (e.target.closest('.widget-minimize') || e.target.closest('.widget-close')) {
+        return;
+      }
+      startDragging(e);
+    });
   }
   
+  // Also keep drag handle for minimized state
   const dragHandleMini = floatingWidget.querySelector('.widget-drag-handle-mini');
   if (dragHandleMini) {
     dragHandleMini.addEventListener('mousedown', startDragging);
@@ -233,13 +337,35 @@ function setupWidgetEventListeners() {
   const speedSlider = floatingWidget.querySelector('.speed-slider');
   if (speedSlider) {
     speedSlider.addEventListener('input', (e) => {
-      currentSpeed = parseFloat(e.target.value);
+      const newSpeed = parseFloat(e.target.value);
+      
+      // Only update if speed actually changed
+      if (newSpeed === currentSpeed) return;
+      
+      currentSpeed = newSpeed;
       userPreferences.speed = currentSpeed;
       const speedValue = floatingWidget.querySelector('.speed-value');
       if (speedValue) speedValue.textContent = `${currentSpeed}x`;
-      if (currentAudio) {
+      
+      // For natural speed (not pitch shift), we need to regenerate audio
+      // Only apply playback rate to regular audio for compatibility
+      if (currentAudio && !isStreamingMode) {
         currentAudio.playbackRate = currentSpeed;
       }
+      
+      // For streaming mode, regenerate with new speed instead of pitch shifting
+      if (isStreamingMode && streamingPlayer && audioState === AudioState.PLAYING) {
+        console.log('[Reader Buddy] Speed changed during streaming - regenerating audio');
+        
+        // Stop current playback
+        stopAudioOnly();
+        
+        // Regenerate with new speed after a brief delay
+        setTimeout(() => {
+          playSelectedText();
+        }, 100);
+      }
+      
       // Update simple sync speed
       if (simpleTextSync && simpleTextSync.getState().isActive) {
         simpleTextSync.updateSpeed(currentSpeed);
@@ -257,6 +383,10 @@ function setupWidgetEventListeners() {
       if (volumeValue) volumeValue.textContent = `${Math.round(currentVolume * 100)}%`;
       if (currentAudio) {
         currentAudio.volume = currentVolume;
+      }
+      // Update streaming player volume
+      if (isStreamingMode && streamingPlayer) {
+        streamingPlayer.setVolume(currentVolume);
       }
       savePreferences();
     });
@@ -403,20 +533,25 @@ document.addEventListener('mouseup', (e) => {
           const rect = range.getBoundingClientRect();
           
           // Position widget near selection with smart positioning
-          let x = rect.left + window.scrollX;
-          let y = rect.bottom + window.scrollY + 10;
+          // Use viewport coordinates directly
+          let x = rect.left;
+          let y = rect.bottom + 10;
           
           // Adjust position to keep widget in viewport
           const widgetWidth = 320;
           const widgetHeight = 280;
           
-          if (x + widgetWidth > window.innerWidth + window.scrollX) {
-            x = window.innerWidth + window.scrollX - widgetWidth - 20;
+          if (x + widgetWidth > window.innerWidth) {
+            x = window.innerWidth - widgetWidth - 20;
           }
           
-          if (y + widgetHeight > window.innerHeight + window.scrollY) {
-            y = rect.top + window.scrollY - widgetHeight - 10;
+          if (y + widgetHeight > window.innerHeight) {
+            y = rect.top - widgetHeight - 10;
           }
+          
+          // Convert back to document coordinates for createFloatingWidget
+          x += window.scrollX;
+          y += window.scrollY;
           
           createFloatingWidget(x, y);
         }
@@ -445,8 +580,9 @@ function startDragging(e) {
 function onDrag(e) {
   if (!isDragging || !floatingWidget) return;
   
-  const x = e.clientX - dragOffset.x + window.scrollX;
-  const y = e.clientY - dragOffset.y + window.scrollY;
+  // Use viewport coordinates for fixed positioning
+  const x = e.clientX - dragOffset.x;
+  const y = e.clientY - dragOffset.y;
   
   floatingWidget.style.left = `${x}px`;
   floatingWidget.style.top = `${y}px`;
@@ -469,24 +605,58 @@ function stopDragging() {
   }
 }
 
-// Toggle play/pause
+// Toggle play/pause with debouncing and state validation
 function togglePlayPause() {
   if (!floatingWidget) return;
   
-  if (isPlaying && !isPaused) {
-    pauseAudio();
-  } else if (isPaused) {
-    resumeAudio();
-  } else {
-    playSelectedText();
+  // Debounce rapid clicks
+  const now = Date.now();
+  if (now - lastButtonClickTime < BUTTON_DEBOUNCE_MS) {
+    console.log('[Reader Buddy] Button click debounced');
+    return;
+  }
+  lastButtonClickTime = now;
+  
+  console.log(`[Reader Buddy] Toggle play/pause - Current state: ${audioState}`);
+  
+  try {
+    switch (audioState) {
+      case AudioState.PLAYING:
+        pauseAudio();
+        break;
+      case AudioState.PAUSED:
+        resumeAudio();
+        break;
+      case AudioState.STOPPED:
+        playSelectedText();
+        break;
+      case AudioState.LOADING:
+        console.log('[Reader Buddy] Audio is loading, please wait...');
+        showStatus('Loading audio, please wait...');
+        break;
+      default:
+        console.warn('[Reader Buddy] Unknown audio state:', audioState);
+        audioState = AudioState.STOPPED;
+        updatePlayPauseButton();
+    }
+  } catch (error) {
+    console.error('[Reader Buddy] Error in togglePlayPause:', error);
+    showError('Failed to toggle playback');
+    audioState = AudioState.STOPPED;
+    updatePlayPauseButton();
   }
 }
 
 // Play selected text
 function playSelectedText() {
   const textToRead = selectedTextCache || window.getSelection().toString().trim();
-  if (!textToRead) return;
+  if (!textToRead) {
+    showError('No text selected');
+    return;
+  }
   
+  // Set loading state
+  setAudioState(AudioState.LOADING);
   showStatus('Generating speech...');
   
   // Initialize simple text sync for highlighting
@@ -633,77 +803,114 @@ function cleanupAllSystems() {
 
 // Pause audio
 function pauseAudio() {
-  if (isStreamingMode && streamingPlayer) {
-    streamingPlayer.pause();
-    isPaused = true;
+  if (audioState !== AudioState.PLAYING) {
+    console.warn('[Reader Buddy] Cannot pause - not currently playing');
+    return;
+  }
+  
+  try {
+    if (isStreamingMode && streamingPlayer) {
+      streamingPlayer.pause();
+      setAudioState(AudioState.PAUSED);
+      
+      // Pause synchronization
+      if (audioSyncManager) {
+        audioSyncManager.pause();
+      }
+      
+      if (sentenceAudioSync) {
+        sentenceAudioSync.pause();
+      }
+      
+      if (simpleTextSync) {
+        simpleTextSync.pause();
+      }
+      
+      console.log('[Reader Buddy] Streaming audio paused');
+    } else if (currentAudio) {
+      currentAudio.pause();
+      setAudioState(AudioState.PAUSED);
+      clearInterval(progressInterval);
+      
+      // Pause synchronization
+      if (audioSyncManager) {
+        audioSyncManager.pause();
+      }
+      
+      if (simpleTextSync) {
+        simpleTextSync.pause();
+      }
+      
+      console.log('[Reader Buddy] Audio paused, highlighting preserved');
+    } else {
+      console.error('[Reader Buddy] No audio to pause');
+      setAudioState(AudioState.STOPPED);
+    }
+  } catch (error) {
+    console.error('[Reader Buddy] Error pausing audio:', error);
+    showError('Failed to pause audio');
+    audioState = AudioState.STOPPED;
     updatePlayPauseButton();
-    
-    // Pause synchronization
-    if (audioSyncManager) {
-      audioSyncManager.pause();
-    }
-    
-    if (sentenceAudioSync) {
-      sentenceAudioSync.pause();
-    }
-    
-    if (simpleTextSync) {
-      simpleTextSync.pause();
-    }
-    
-    console.log('[Reader Buddy] Streaming audio paused');
-  } else if (currentAudio && isPlaying) {
-    currentAudio.pause();
-    isPaused = true;
-    updatePlayPauseButton();
-    clearInterval(progressInterval);
-    
-    // Pause synchronization
-    if (audioSyncManager) {
-      audioSyncManager.pause();
-    }
-    
-    console.log('[Reader Buddy] Audio paused, highlighting preserved');
   }
 }
 
 // Resume audio
 function resumeAudio() {
-  if (isStreamingMode && streamingPlayer) {
-    streamingPlayer.resume();
-    isPaused = false;
+  if (audioState !== AudioState.PAUSED) {
+    console.warn('[Reader Buddy] Cannot resume - not currently paused');
+    return;
+  }
+  
+  try {
+    if (isStreamingMode && streamingPlayer) {
+      streamingPlayer.resume(); // Use proper resume method
+      audioState = AudioState.PLAYING;
+      updatePlayPauseButton();
+      
+      // Resume synchronization
+      if (audioSyncManager) {
+        audioSyncManager.resume();
+      }
+      
+      if (sentenceAudioSync) {
+        sentenceAudioSync.resume();
+      }
+      
+      if (simpleTextSync) {
+        simpleTextSync.resume();
+      }
+      
+      console.log('[Reader Buddy] Streaming audio resumed');
+    } else if (currentAudio) {
+      currentAudio.play().then(() => {
+        setAudioState(AudioState.PLAYING);
+        startProgressTracking();
+        
+        // Resume synchronization
+        if (audioSyncManager) {
+          audioSyncManager.resume();
+        }
+        
+        if (simpleTextSync) {
+          simpleTextSync.resume();
+        }
+        
+        console.log('[Reader Buddy] Audio resumed');
+      }).catch(error => {
+        console.error('[Reader Buddy] Resume failed:', error);
+        showError('Failed to resume audio');
+        audioState = AudioState.STOPPED;
+        updatePlayPauseButton();
+      });
+    } else {
+      console.error('[Reader Buddy] No audio to resume');
+      setAudioState(AudioState.STOPPED);
+    }
+  } catch (error) {
+    console.error('[Reader Buddy] Error resuming audio:', error);
+    showError('Failed to resume audio');
+    audioState = AudioState.STOPPED;
     updatePlayPauseButton();
-    
-    // Resume synchronization
-    if (audioSyncManager) {
-      audioSyncManager.resume();
-    }
-    
-    if (sentenceAudioSync) {
-      sentenceAudioSync.resume();
-    }
-    
-    if (simpleTextSync) {
-      simpleTextSync.resume();
-    }
-    
-    console.log('[Reader Buddy] Streaming audio resumed');
-  } else if (currentAudio && isPaused) {
-    currentAudio.play().catch(error => {
-      console.error('Resume failed:', error);
-    });
-    isPaused = false;
-    updatePlayPauseButton();
-    startProgressTracking();
-    
-    // Resume synchronization
-    if (audioSyncManager) {
-      audioSyncManager.resume();
-    }
-    
-    if (simpleTextSync) {
-      simpleTextSync.resume();
-    }
   }
 }
 
@@ -715,42 +922,73 @@ function skipAudio(seconds) {
   }
 }
 
+// Helper function to safely set audio state
+function setAudioState(newState) {
+  const oldState = audioState;
+  audioState = newState;
+  console.log(`[Reader Buddy] Audio state changed: ${oldState} -> ${newState}`);
+  updatePlayPauseButton();
+}
+
 // Update play/pause button
 function updatePlayPauseButton() {
   if (!floatingWidget) return;
   
+  const isShowingPause = audioState === AudioState.PLAYING;
+  const isLoading = audioState === AudioState.LOADING;
+  
   // Update main play/pause button
   const playIcon = floatingWidget.querySelector('.btn-play-pause .play-icon');
   const pauseIcon = floatingWidget.querySelector('.btn-play-pause .pause-icon');
+  const loadingIcon = floatingWidget.querySelector('.btn-play-pause .loading-icon');
   const button = floatingWidget.querySelector('.btn-play-pause');
   
   if (playIcon && pauseIcon && button) {
-    if (isPlaying && !isPaused) {
+    if (isLoading && loadingIcon) {
+      playIcon.style.display = 'none';
+      pauseIcon.style.display = 'none';
+      loadingIcon.style.display = 'inline';
+      button.setAttribute('aria-label', 'Loading...');
+    } else if (isShowingPause) {
       playIcon.style.display = 'none';
       pauseIcon.style.display = 'inline';
+      if (loadingIcon) loadingIcon.style.display = 'none';
       button.setAttribute('aria-label', 'Pause');
     } else {
       playIcon.style.display = 'inline';
       pauseIcon.style.display = 'none';
+      if (loadingIcon) loadingIcon.style.display = 'none';
       button.setAttribute('aria-label', 'Play');
     }
+    button.disabled = isLoading;
+    button.style.opacity = isLoading ? '0.7' : '1';
   }
   
   // Update mini play/pause button
   const playIconMini = floatingWidget.querySelector('.btn-play-pause-mini .play-icon');
   const pauseIconMini = floatingWidget.querySelector('.btn-play-pause-mini .pause-icon');
+  const loadingIconMini = floatingWidget.querySelector('.btn-play-pause-mini .loading-icon');
   const buttonMini = floatingWidget.querySelector('.btn-play-pause-mini');
   
   if (playIconMini && pauseIconMini && buttonMini) {
-    if (isPlaying && !isPaused) {
+    if (isLoading && loadingIconMini) {
+      playIconMini.style.display = 'none';
+      pauseIconMini.style.display = 'none';
+      loadingIconMini.style.display = 'inline';
+      buttonMini.setAttribute('aria-label', 'Loading...');
+    } else if (isShowingPause) {
       playIconMini.style.display = 'none';
       pauseIconMini.style.display = 'inline';
+      if (loadingIconMini) loadingIconMini.style.display = 'none';
       buttonMini.setAttribute('aria-label', 'Pause');
     } else {
       playIconMini.style.display = 'inline';
       pauseIconMini.style.display = 'none';
+      if (loadingIconMini) loadingIconMini.style.display = 'none';
       buttonMini.setAttribute('aria-label', 'Play');
     }
+    buttonMini.disabled = isLoading;
+    buttonMini.style.opacity = isLoading ? '0.7' : '1';
   }
 }
 
@@ -759,6 +997,7 @@ function playAudio(audioUrl) {
   // Only stop the audio, not the highlighting
   stopAudioOnly();
   showStatus('Loading audio...');
+  setAudioState(AudioState.LOADING);
   
   currentAudio = new Audio(audioUrl);
   currentAudio.playbackRate = currentSpeed;
@@ -769,7 +1008,7 @@ function playAudio(audioUrl) {
     console.error('Audio error:', e);
     showError('Failed to play audio. Make sure the backend server is running.');
     hideStatus();
-    isPlaying = false;
+    audioState = AudioState.STOPPED;
     updatePlayPauseButton();
   });
   
@@ -790,8 +1029,7 @@ function playAudio(audioUrl) {
   
   currentAudio.addEventListener('play', () => {
     showStatus('Playing...');
-    isPlaying = true;
-    isPaused = false;
+    audioState = AudioState.PLAYING;
     updatePlayPauseButton();
     startProgressTracking();
     
@@ -837,8 +1075,7 @@ function playAudio(audioUrl) {
   });
   
   currentAudio.addEventListener('ended', () => {
-    isPlaying = false;
-    isPaused = false;
+    audioState = AudioState.STOPPED;
     updatePlayPauseButton();
     clearInterval(progressInterval);
     currentTime = 0;
@@ -894,31 +1131,36 @@ function formatTime(seconds) {
 
 // Stop audio only (without cleaning up highlighting)
 function stopAudioOnly() {
-  if (isStreamingMode && streamingPlayer) {
-    streamingPlayer.stop();
-    isStreamingMode = false;
-  }
-  
-  if (currentAudio) {
-    currentAudio.pause();
-    currentAudio.currentTime = 0;
-    currentAudio = null;
-  }
-  
-  isPlaying = false;
-  isPaused = false;
-  currentTime = 0;
-  clearInterval(progressInterval);
-  updatePlayPauseButton();
-  updateProgress();
-  
-  // Pause synchronization but don't clean it up
-  if (audioSyncManager) {
-    audioSyncManager.pause();
-  }
-  
-  if (simpleTextSync) {
-    simpleTextSync.pause();
+  try {
+    if (isStreamingMode && streamingPlayer) {
+      streamingPlayer.stop();
+      isStreamingMode = false;
+    }
+    
+    if (currentAudio) {
+      currentAudio.pause();
+      currentAudio.currentTime = 0;
+      currentAudio = null;
+    }
+    
+    audioState = AudioState.STOPPED;
+    currentTime = 0;
+    clearInterval(progressInterval);
+    updatePlayPauseButton();
+    updateProgress();
+    
+    // Pause synchronization but don't clean it up
+    if (audioSyncManager) {
+      audioSyncManager.pause();
+    }
+    
+    if (simpleTextSync) {
+      simpleTextSync.pause();
+    }
+  } catch (error) {
+    console.error('[Reader Buddy] Error in stopAudioOnly:', error);
+    audioState = AudioState.STOPPED;
+    updatePlayPauseButton();
   }
 }
 
@@ -1054,9 +1296,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 function handleStreamStart(data) {
   console.log('[Reader Buddy] Stream started:', data);
   isStreamingMode = true;
+  audioState = AudioState.PLAYING;  // Set playing state
   
   if (streamingPlayer) {
     streamingPlayer.startStreaming(data.sampleRate || 24000);
+    // Set initial volume only (speed is handled at TTS generation level)
+    streamingPlayer.setVolume(currentVolume);
+    // Note: Don't set playback rate here - speed should be handled by TTS backend
   }
   
   // Use simple text sync for streaming
@@ -1077,6 +1323,7 @@ function handleStreamStart(data) {
   // Only show brief status
   showStatus('Starting...');
   setTimeout(hideStatus, 1000);
+  updatePlayPauseButton();  // Update button state
 }
 
 // Handle audio chunk
@@ -1218,8 +1465,7 @@ function initializeHighlightingSystem() {
       () => {
         // onEnded
         console.log('[Reader Buddy] Streaming playback ended');
-        isPlaying = false;
-        isPaused = false;
+        audioState = AudioState.STOPPED;
         updatePlayPauseButton();
         cleanupHighlighting();
         if (visualFeedbackManager) {
@@ -1252,20 +1498,25 @@ function handleParagraphPlay(text, element) {
   // Create or show the widget near the paragraph
   if (!floatingWidget) {
     const rect = element.getBoundingClientRect();
-    let x = rect.left + window.scrollX;
-    let y = rect.top + window.scrollY - 10;
+    // Use viewport coordinates directly
+    let x = rect.left;
+    let y = rect.top - 10;
     
     // Adjust position to keep widget in viewport
     const widgetWidth = 320;
     const widgetHeight = 280;
     
-    if (x + widgetWidth > window.innerWidth + window.scrollX) {
-      x = window.innerWidth + window.scrollX - widgetWidth - 20;
+    if (x + widgetWidth > window.innerWidth) {
+      x = window.innerWidth - widgetWidth - 20;
     }
     
-    if (y < window.scrollY) {
-      y = rect.bottom + window.scrollY + 10;
+    if (y < 0) {
+      y = rect.bottom + 10;
     }
+    
+    // Convert back to document coordinates for createFloatingWidget
+    x += window.scrollX;
+    y += window.scrollY;
     
     createFloatingWidget(x, y);
   }

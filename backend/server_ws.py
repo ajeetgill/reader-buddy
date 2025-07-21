@@ -12,6 +12,7 @@ import soundfile as sf
 import numpy as np
 from kokoro import KPipeline
 from threading import Thread
+import pysbd
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -46,6 +47,20 @@ def health():
         "websocket": True
     })
 
+def split_into_sentences(text):
+    """Split text into sentences using advanced boundary detection"""
+    # Initialize pySBD segmenter with proper language support
+    seg = pysbd.Segmenter(language="en", clean=False)
+    
+    # Use pySBD to segment text into sentences
+    sentences = seg.segment(text)
+    
+    # Filter out empty sentences and clean up
+    sentences = [s.strip() for s in sentences if s.strip()]
+    
+    logger.debug(f"Split text into {len(sentences)} sentences")
+    return sentences
+
 async def handle_tts_request(websocket, message):
     """Handle TTS request via WebSocket"""
     try:
@@ -78,17 +93,37 @@ async def handle_tts_request(websocket, message):
         
         # Generate speech
         try:
-            # Process text through the pipeline
-            audio_samples = []
-            for result in pipeline(text, voice=voice, speed=speed):
-                if result.output and result.output.audio is not None:
-                    audio_samples.append(result.output.audio.cpu().numpy())
+            # Split text into sentences for better prosody
+            sentences = split_into_sentences(text)
+            logger.info(f"Processing {len(sentences)} sentences")
             
-            if not audio_samples:
+            # Process sentences in batches for natural flow
+            all_audio_samples = []
+            batch_size = 5  # Process 5 sentences at a time for good prosody
+            
+            for i in range(0, len(sentences), batch_size):
+                batch_sentences = sentences[i:i+batch_size]
+                batch_text = ' '.join(batch_sentences)
+                
+                if not batch_text.strip():
+                    continue
+                
+                logger.debug(f"Processing batch {i//batch_size + 1}: {len(batch_sentences)} sentences")
+                
+                # Process batch through the pipeline
+                batch_audio = []
+                for result in pipeline(batch_text, voice=voice, speed=speed):
+                    if result.output and result.output.audio is not None:
+                        batch_audio.append(result.output.audio.cpu().numpy())
+                
+                if batch_audio:
+                    all_audio_samples.extend(batch_audio)
+            
+            if not all_audio_samples:
                 raise ValueError("No audio generated")
             
             # Concatenate all audio samples
-            audio_data = np.concatenate(audio_samples)
+            audio_data = np.concatenate(all_audio_samples)
             
             # Convert to WAV format
             with io.BytesIO() as wav_buffer:

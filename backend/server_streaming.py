@@ -13,6 +13,7 @@ import numpy as np
 from kokoro import KPipeline
 from threading import Thread
 import re
+import pysbd
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -35,7 +36,10 @@ BATCH_CONFIG = {
     'initial_base': 7,      # Base sentences for first batch
     'initial_max': 10,      # Max sentences for first batch at high speed
     'regular_base': 12,     # Base sentences for subsequent batches  
-    'regular_max': 18       # Max sentences at high speed
+    'regular_max': 18,      # Max sentences at high speed
+    'min_words': 20,        # Minimum words per chunk (group short sentences)
+    'max_words': 100,       # Maximum words per chunk
+    'short_sentence_threshold': 10  # Words - sentences shorter than this are grouped
 }
 
 def get_tts_pipeline():
@@ -58,19 +62,82 @@ def health():
     })
 
 def split_into_sentences(text):
-    """Split text into sentences for better prosody"""
-    # Enhanced sentence splitting with abbreviation handling
-    # Don't split on common abbreviations
-    text = re.sub(r'\b(Mr|Mrs|Ms|Dr|Prof|Sr|Jr)\.\s*', r'\1<PERIOD>', text)
+    """Split text into sentences using advanced boundary detection"""
+    # Initialize pySBD segmenter with proper language support
+    seg = pysbd.Segmenter(language="en", clean=False)
     
-    # Split on sentence boundaries
-    sentences = re.split(r'(?<=[.!?])\s+(?=[A-Z])', text)
-    
-    # Restore periods in abbreviations
-    sentences = [s.replace('<PERIOD>', '. ') for s in sentences]
+    # Use pySBD to segment text into sentences
+    # This handles abbreviations, URLs, numbers, etc. automatically
+    sentences = seg.segment(text)
     
     # Filter out empty sentences and clean up
-    return [s.strip() for s in sentences if s.strip()]
+    sentences = [s.strip() for s in sentences if s.strip()]
+    
+    # Log sentence boundaries for debugging
+    logger.debug(f"Split text into {len(sentences)} sentences")
+    for i, sent in enumerate(sentences[:5]):  # Log first 5 sentences
+        logger.debug(f"Sentence {i}: {sent[:50]}...")
+    
+    return sentences
+
+def group_sentences_into_chunks(sentences, is_first_batch=False):
+    """Group sentences into chunks based on word count and natural boundaries"""
+    chunks = []
+    current_chunk = []
+    current_word_count = 0
+    
+    # Use appropriate limits based on batch type
+    min_words = BATCH_CONFIG['min_words']
+    max_words = BATCH_CONFIG['max_words']
+    short_threshold = BATCH_CONFIG['short_sentence_threshold']
+    
+    # For first batch, use smaller limits for faster initial playback
+    if is_first_batch:
+        max_words = min(50, max_words)  # Cap first batch at 50 words
+    
+    for sentence in sentences:
+        word_count = len(sentence.split())
+        
+        # If adding this sentence would exceed max words and we have content
+        if current_word_count + word_count > max_words and current_chunk:
+            # Check if we meet minimum requirements
+            if current_word_count >= min_words:
+                chunks.append(current_chunk)
+                current_chunk = [sentence]
+                current_word_count = word_count
+            else:
+                # Still add to current chunk despite exceeding max
+                current_chunk.append(sentence)
+                current_word_count += word_count
+        else:
+            current_chunk.append(sentence)
+            current_word_count += word_count
+            
+            # Check if this is a good breaking point
+            # Break on paragraph boundaries or after questions
+            if (sentence.endswith('?') or 
+                sentence.endswith('.') and current_word_count >= min_words):
+                # Don't break if next sentence is very short (like "Yes." or "No.")
+                next_idx = sentences.index(sentence) + 1
+                if next_idx < len(sentences):
+                    next_sentence = sentences[next_idx]
+                    next_word_count = len(next_sentence.split())
+                    if next_word_count > short_threshold or current_word_count >= max_words * 0.8:
+                        chunks.append(current_chunk)
+                        current_chunk = []
+                        current_word_count = 0
+    
+    # Add remaining sentences
+    if current_chunk:
+        chunks.append(current_chunk)
+    
+    # Log chunking results
+    logger.debug(f"Grouped {len(sentences)} sentences into {len(chunks)} chunks")
+    for i, chunk in enumerate(chunks[:3]):  # Log first 3 chunks
+        words = sum(len(s.split()) for s in chunk)
+        logger.debug(f"Chunk {i}: {len(chunk)} sentences, {words} words")
+    
+    return chunks
 
 async def handle_tts_streaming(websocket, message):
     """Handle TTS request with streaming audio"""
@@ -116,45 +183,26 @@ async def handle_tts_streaming(websocket, message):
             
             # Multi-sentence streaming for better prosody and natural flow
             sentences = split_into_sentences(text)
+            
+            # Group sentences into intelligent chunks
+            all_chunks = group_sentences_into_chunks(sentences)
+            
             chunk_index = 0
             total_samples = 0
-            sentence_idx = 0
+            processed_chunks = 0
             
-            # Calculate batch sizes based on playback speed
-            # Faster playback = larger batches to stay ahead
-            # Extra large batch sizes provide:
-            # - Maximum context for the TTS model = most natural prosody
-            # - Seamless transitions between sentences
-            # - Natural speech rhythm and intonation across paragraphs
-            # - Eliminates "robotic" feeling from isolated sentences
-            # - Better handling of complex sentence structures and dialogue
-            initial_batch_size = BATCH_CONFIG['initial_base'] if speed <= 1.0 else min(
-                BATCH_CONFIG['initial_max'], 
-                int(BATCH_CONFIG['initial_base'] * speed)
-            )
-            regular_batch_size = BATCH_CONFIG['regular_base'] if speed <= 1.0 else min(
-                BATCH_CONFIG['regular_max'], 
-                int(BATCH_CONFIG['regular_base'] * speed)
-            )
+            logger.info(f"Text split into {len(sentences)} sentences, grouped into {len(all_chunks)} chunks")
             
-            logger.info(f"Batch sizes - Initial: {initial_batch_size}, Regular: {regular_batch_size}")
-            
-            while sentence_idx < len(sentences):
-                # Determine batch size (smaller for first batch for quicker start)
-                batch_size = initial_batch_size if sentence_idx == 0 else regular_batch_size
-                
-                # Get batch of sentences
-                batch_end = min(sentence_idx + batch_size, len(sentences))
-                sentence_batch = sentences[sentence_idx:batch_end]
-                
+            for chunk_sentences in all_chunks:
                 # Join sentences with proper spacing for natural flow
-                batch_text = ' '.join(sentence_batch)
+                batch_text = ' '.join(chunk_sentences)
                 
                 if not batch_text.strip():
-                    sentence_idx = batch_end
+                    processed_chunks += 1
                     continue
                 
-                logger.info(f"Processing batch: sentences {sentence_idx}-{batch_end-1} ({len(sentence_batch)} sentences)")
+                word_count = len(batch_text.split())
+                logger.info(f"Processing chunk {processed_chunks}: {len(chunk_sentences)} sentences, {word_count} words")
                 
                 # Generate audio for this batch
                 batch_samples = []
@@ -180,8 +228,8 @@ async def handle_tts_streaming(websocket, message):
                                     'requestId': request_id,
                                     'chunk': base64.b64encode(audio_bytes).decode('utf-8'),
                                     'chunkIndex': chunk_index,
-                                    'batchStart': sentence_idx,
-                                    'batchEnd': batch_end - 1,
+                                    'chunkNumber': processed_chunks,
+                                    'totalChunks': len(all_chunks),
                                     'samples': len(audio_int16)
                                 }))
                                 
@@ -199,8 +247,8 @@ async def handle_tts_streaming(websocket, message):
                             'requestId': request_id,
                             'chunk': base64.b64encode(audio_bytes).decode('utf-8'),
                             'chunkIndex': chunk_index,
-                            'batchStart': sentence_idx,
-                            'batchEnd': batch_end - 1,
+                            'chunkNumber': processed_chunks,
+                            'totalChunks': len(all_chunks),
                             'samples': len(audio_int16),
                             'batchComplete': True
                         }))
@@ -209,10 +257,10 @@ async def handle_tts_streaming(websocket, message):
                         total_samples += len(audio_int16)
                         
                 except Exception as e:
-                    logger.error(f"Error processing batch {sentence_idx}-{batch_end-1}: {str(e)}")
-                    # Continue with next batch
+                    logger.error(f"Error processing chunk {processed_chunks}: {str(e)}")
+                    # Continue with next chunk
                 
-                sentence_idx = batch_end
+                processed_chunks += 1
             
             # Send stream end message
             await websocket.send(json.dumps({

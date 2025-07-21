@@ -183,29 +183,25 @@ class StreamingAudioPlayer {
     console.log(`[StreamingAudioPlayer] Streaming ended. Total chunks: ${this.chunks.length}, Duration: ${this.bufferedDuration.toFixed(2)}s`);
   }
 
-  // Play audio
+  // Play audio (for initial start only)
   play() {
-    if (this.isPlaying && !this.isPaused) return;
+    if (this.isPlaying) return;
     
     if (this.audioContext.state === 'suspended') {
       this.audioContext.resume();
     }
     
-    if (this.isPaused) {
-      // Resume from pause
-      this.resume();
-    } else {
-      // Start fresh playback
-      this.isPlaying = true;
-      this.startTime = this.audioContext.currentTime;
-      this.startProgressTracking();
-      
-      if (this.onPlayCallback) {
-        this.onPlayCallback();
-      }
-      
-      console.log('[StreamingAudioPlayer] Playback started');
+    // Start fresh playback
+    this.isPlaying = true;
+    this.isPaused = false;
+    this.startTime = this.audioContext.currentTime;
+    this.startProgressTracking();
+    
+    if (this.onPlayCallback) {
+      this.onPlayCallback();
     }
+    
+    console.log('[StreamingAudioPlayer] Playback started');
   }
 
   // Pause audio
@@ -332,17 +328,52 @@ class StreamingAudioPlayer {
   // Set playback speed
   setPlaybackRate(rate) {
     const oldRate = this.currentSpeed;
-    this.currentSpeed = Math.max(0.5, Math.min(4, rate));
+    const newRate = Math.max(0.5, Math.min(4, rate));
+    
+    if (oldRate === newRate) return; // No change needed
+    
+    this.currentSpeed = newRate;
     
     // Update currently playing sources
-    if (this.isPlaying && !this.isPaused) {
-      const currentTime = this.getCurrentTime();
+    if (this.isPlaying && !this.isPaused && this.scheduledSources.length > 0) {
+      // Get current progress before rate change
+      const currentProgress = this.getCurrentTime();
       
-      // Stop current playback
-      this.pause();
+      // Stop all currently scheduled sources
+      const sourcesToStop = [...this.scheduledSources];
+      this.scheduledSources = [];
       
-      // Adjust timing and resume
-      this.resume();
+      sourcesToStop.forEach(sourceInfo => {
+        try {
+          sourceInfo.source.stop();
+          sourceInfo.source.disconnect();
+        } catch (e) {
+          // Source might have already ended
+        }
+      });
+      
+      // Reschedule from current position with new rate
+      this.nextChunkTime = this.audioContext.currentTime;
+      let accumulatedTime = 0;
+      
+      for (const chunkInfo of this.chunks) {
+        const chunkDuration = chunkInfo.buffer.duration;
+        
+        if (accumulatedTime + chunkDuration > currentProgress) {
+          // This chunk needs to be scheduled
+          const offsetInChunk = Math.max(0, currentProgress - accumulatedTime);
+          
+          if (offsetInChunk < chunkDuration) {
+            // Schedule the remaining part of this chunk
+            const startSample = Math.floor(offsetInChunk * this.sampleRate);
+            this.schedulePartialChunk(chunkInfo, startSample);
+          }
+        }
+        
+        accumulatedTime += chunkDuration;
+      }
+      
+      console.log(`[StreamingAudioPlayer] Playback rate changed to ${this.currentSpeed}x`);
     }
   }
 

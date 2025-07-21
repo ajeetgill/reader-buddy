@@ -16,6 +16,23 @@ let audioDuration = 0;
 let currentTime = 0;
 let progressInterval = null;
 let isMinimized = false;
+
+// New highlighting and synchronization system
+let textHighlighter = null;
+let audioSyncManager = null;
+let paragraphDetector = null;
+let visualFeedbackManager = null;
+let streamingPlayer = null;
+let isHighlightingEnabled = false;
+let currentPlayingContainer = null;
+let isStreamingMode = false;
+
+// Performance monitoring
+let performanceStats = {
+  highlightingTime: 0,
+  wordCount: 0,
+  lastUpdate: Date.now()
+};
 let userPreferences = {
   speed: 1.0,
   voice: 'af_bella',
@@ -464,39 +481,169 @@ function playSelectedText() {
   
   showStatus('Generating speech...');
   
+  // Initialize highlighting for the selected text
+  if (textHighlighter && textToRead.trim().length > 0) {
+    const startTime = performance.now();
+    const wordCount = textToRead.split(/\s+/).length;
+    
+    console.log('[Reader Buddy] Attempting to initialize highlighting...');
+    console.log(`[Reader Buddy] Text length: ${textToRead.length}, Word count: ${wordCount}`);
+    
+    try {
+      const success = textHighlighter.initializeHighlighting(textToRead);
+      if (success) {
+        isHighlightingEnabled = true;
+        currentPlayingContainer = textHighlighter.textContainer;
+        
+        // Add visual indicator that text is interactive
+        if (currentPlayingContainer) {
+          currentPlayingContainer.classList.add('rb-text-interactive');
+          console.log(`[Reader Buddy] Container marked as interactive: ${currentPlayingContainer.tagName}.${currentPlayingContainer.className}`);
+        }
+        
+        // Track performance
+        const endTime = performance.now();
+        performanceStats.highlightingTime = endTime - startTime;
+        performanceStats.wordCount = wordCount;
+        performanceStats.lastUpdate = Date.now();
+        
+        const stats = textHighlighter.getStats();
+        console.log(`[Reader Buddy] Highlighting initialized successfully:`, {
+          time: `${performanceStats.highlightingTime.toFixed(2)}ms`,
+          words: stats.wordCount,
+          container: stats.container
+        });
+      } else {
+        console.warn('[Reader Buddy] Failed to initialize text highlighting');
+        isHighlightingEnabled = false;
+        
+        // Try to provide more context about the failure
+        const selection = window.getSelection();
+        console.log('[Reader Buddy] Selection info:', {
+          rangeCount: selection.rangeCount,
+          isCollapsed: selection.isCollapsed,
+          textLength: textToRead.length
+        });
+      }
+    } catch (error) {
+      console.error('[Reader Buddy] Error during highlighting initialization:', error);
+      isHighlightingEnabled = false;
+    }
+  } else {
+    console.log('[Reader Buddy] Highlighting not initialized:', {
+      hasHighlighter: !!textHighlighter,
+      textLength: textToRead?.length || 0
+    });
+  }
+  
   // Send message to background script with voice and speed
   chrome.runtime.sendMessage({
     action: 'readText',
     text: textToRead,
     voice: currentVoice,
-    speed: currentSpeed
+    speed: currentSpeed,
+    streaming: true  // Enable streaming by default
   }, (response) => {
-    if (chrome.runtime.lastError) {
-      showError('Failed to communicate with extension. Please reload the page.');
-      hideStatus();
+    // Note: chrome.runtime.lastError can occur even on successful operations
+    // due to async nature of message passing. Only clean up highlighting
+    // if we have a real error and no audio is playing
+    if (chrome.runtime.lastError && !isPlaying) {
+      console.warn('[Reader Buddy] Runtime error:', chrome.runtime.lastError);
+      // Only show error and cleanup if we're sure it's a real failure
+      if (chrome.runtime.lastError.message && 
+          chrome.runtime.lastError.message.includes('Could not establish connection')) {
+        showError('Failed to communicate with extension. Please reload the page.');
+        hideStatus();
+        cleanupHighlighting();
+      }
     }
   });
 }
 
+// Clean up highlighting and synchronization
+function cleanupHighlighting() {
+  if (textHighlighter) {
+    textHighlighter.cleanup();
+  }
+  
+  if (audioSyncManager) {
+    audioSyncManager.cleanup();
+  }
+  
+  if (currentPlayingContainer) {
+    currentPlayingContainer.classList.remove('rb-text-interactive', 'rb-playing');
+    currentPlayingContainer = null;
+  }
+  
+  isHighlightingEnabled = false;
+}
+
+// Clean up all extension systems (when extension is disabled/removed)
+function cleanupAllSystems() {
+  cleanupHighlighting();
+  
+  if (paragraphDetector) {
+    paragraphDetector.cleanup();
+  }
+  
+  if (visualFeedbackManager) {
+    visualFeedbackManager.cleanup();
+  }
+}
+
 // Pause audio
 function pauseAudio() {
-  if (currentAudio && isPlaying) {
+  if (isStreamingMode && streamingPlayer) {
+    streamingPlayer.pause();
+    isPaused = true;
+    updatePlayPauseButton();
+    
+    // Pause synchronization
+    if (audioSyncManager) {
+      audioSyncManager.pause();
+    }
+    
+    console.log('[Reader Buddy] Streaming audio paused');
+  } else if (currentAudio && isPlaying) {
     currentAudio.pause();
     isPaused = true;
     updatePlayPauseButton();
     clearInterval(progressInterval);
+    
+    // Pause synchronization
+    if (audioSyncManager) {
+      audioSyncManager.pause();
+    }
+    
+    console.log('[Reader Buddy] Audio paused, highlighting preserved');
   }
 }
 
 // Resume audio
 function resumeAudio() {
-  if (currentAudio && isPaused) {
+  if (isStreamingMode && streamingPlayer) {
+    streamingPlayer.resume();
+    isPaused = false;
+    updatePlayPauseButton();
+    
+    // Resume synchronization
+    if (audioSyncManager) {
+      audioSyncManager.resume();
+    }
+    
+    console.log('[Reader Buddy] Streaming audio resumed');
+  } else if (currentAudio && isPaused) {
     currentAudio.play().catch(error => {
       console.error('Resume failed:', error);
     });
     isPaused = false;
     updatePlayPauseButton();
     startProgressTracking();
+    
+    // Resume synchronization
+    if (audioSyncManager) {
+      audioSyncManager.resume();
+    }
   }
 }
 
@@ -549,7 +696,8 @@ function updatePlayPauseButton() {
 
 // Play audio with enhanced features
 function playAudio(audioUrl) {
-  stopAudio();
+  // Only stop the audio, not the highlighting
+  stopAudioOnly();
   showStatus('Loading audio...');
   
   currentAudio = new Audio(audioUrl);
@@ -568,6 +716,20 @@ function playAudio(audioUrl) {
   currentAudio.addEventListener('loadedmetadata', () => {
     audioDuration = currentAudio.duration;
     updateProgress();
+    
+    // Try to start synchronization if it wasn't started yet
+    if (audioSyncManager && isHighlightingEnabled && !audioSyncManager.isActive()) {
+      const textToRead = selectedTextCache || '';
+      if (textToRead && audioDuration > 0) {
+        console.log('[Reader Buddy] Starting sync after metadata loaded');
+        audioSyncManager.setWordTimings(null, textToRead, audioDuration);
+        audioSyncManager.startSync(currentAudio);
+        
+        if (currentPlayingContainer) {
+          currentPlayingContainer.classList.add('rb-playing');
+        }
+      }
+    }
   });
   
   currentAudio.addEventListener('play', () => {
@@ -576,6 +738,78 @@ function playAudio(audioUrl) {
     isPaused = false;
     updatePlayPauseButton();
     startProgressTracking();
+    
+    console.log('[Reader Buddy] Audio started playing, highlighting status:', {
+      isHighlightingEnabled,
+      hasTextHighlighter: !!textHighlighter,
+      highlighterActive: textHighlighter?.isHighlightingActive(),
+      wordCount: textHighlighter?.getTotalWords()
+    });
+    
+    // Start audio-text synchronization
+    if (audioSyncManager && isHighlightingEnabled) {
+      // Initialize word timings based on audio duration and text
+      const textToRead = selectedTextCache || '';
+      
+      // For streaming mode, we need to handle sync differently
+      if (isStreamingMode && streamingPlayer) {
+        console.log('[Reader Buddy] Setting up sync for streaming mode');
+        
+        // We'll use the streaming player as the "audio" source
+        if (textToRead) {
+          // Estimate duration based on text length and speed
+          const estimatedDuration = (textToRead.length / 150) * (1 / currentSpeed); // Rough estimate
+          audioSyncManager.setWordTimings(null, textToRead, estimatedDuration);
+          audioSyncManager.startSync(streamingPlayer);
+          
+          // Add playing indicator to container
+          if (currentPlayingContainer) {
+            currentPlayingContainer.classList.add('rb-playing');
+          }
+          
+          // Show visual feedback for reading progress
+          if (visualFeedbackManager) {
+            visualFeedbackManager.showProgressBar();
+            visualFeedbackManager.addTextInteractionFeedback(currentPlayingContainer);
+          }
+        }
+      } else if (textToRead && currentAudio.duration > 0) {
+        console.log('[Reader Buddy] Initializing audio-text synchronization:', {
+          textLength: textToRead.length,
+          audioDuration: currentAudio.duration,
+          highlighterActive: textHighlighter?.isHighlightingActive()
+        });
+        
+        audioSyncManager.setWordTimings(null, textToRead, currentAudio.duration);
+        audioSyncManager.startSync(currentAudio);
+        
+        // Add playing indicator to container
+        if (currentPlayingContainer) {
+          currentPlayingContainer.classList.add('rb-playing');
+          console.log('[Reader Buddy] Added playing class to container');
+        }
+        
+        // Show visual feedback for reading progress
+        if (visualFeedbackManager) {
+          visualFeedbackManager.showProgressBar();
+          visualFeedbackManager.addTextInteractionFeedback(currentPlayingContainer);
+        }
+        
+        console.log('[Reader Buddy] Audio-text synchronization started successfully');
+      } else {
+        console.warn('[Reader Buddy] Cannot start sync - missing data:', {
+          hasText: !!textToRead,
+          textLength: textToRead?.length || 0,
+          audioDuration: currentAudio?.duration || 0
+        });
+      }
+    } else {
+      console.log('[Reader Buddy] Sync not started:', {
+        hasAudioSyncManager: !!audioSyncManager,
+        isHighlightingEnabled
+      });
+    }
+    
     setTimeout(hideStatus, 1000);
   });
   
@@ -594,6 +828,16 @@ function playAudio(audioUrl) {
     clearInterval(progressInterval);
     currentTime = 0;
     updateProgress();
+    
+    // Hide visual feedback
+    if (visualFeedbackManager) {
+      visualFeedbackManager.hideProgressBar();
+    }
+    
+    // Clean up highlighting only when audio naturally ends
+    cleanupHighlighting();
+    
+    console.log('[Reader Buddy] Audio playback ended, highlighting cleaned up');
   });
 }
 
@@ -633,8 +877,13 @@ function formatTime(seconds) {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
-// Stop audio
-function stopAudio() {
+// Stop audio only (without cleaning up highlighting)
+function stopAudioOnly() {
+  if (isStreamingMode && streamingPlayer) {
+    streamingPlayer.stop();
+    isStreamingMode = false;
+  }
+  
   if (currentAudio) {
     currentAudio.pause();
     currentAudio.currentTime = 0;
@@ -647,6 +896,24 @@ function stopAudio() {
   clearInterval(progressInterval);
   updatePlayPauseButton();
   updateProgress();
+  
+  // Pause synchronization but don't clean it up
+  if (audioSyncManager) {
+    audioSyncManager.pause();
+  }
+}
+
+// Stop audio and clean up everything
+function stopAudio() {
+  stopAudioOnly();
+  
+  // Hide visual feedback
+  if (visualFeedbackManager) {
+    visualFeedbackManager.hideProgressBar();
+  }
+  
+  // Clean up highlighting and synchronization
+  cleanupHighlighting();
 }
 
 // Show error message
@@ -690,7 +957,13 @@ function hideStatus() {
 
 // Listen for messages from background script
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  if (request.action === 'playAudio') {
+  if (request.action === 'streamStart') {
+    handleStreamStart(request);
+  } else if (request.action === 'audioChunk') {
+    handleAudioChunk(request);
+  } else if (request.action === 'streamEnd') {
+    handleStreamEnd(request);
+  } else if (request.action === 'playAudio') {
     playAudio(request.audioUrl);
   } else if (request.action === 'stopAudio') {
     stopAudio();
@@ -707,6 +980,98 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
 });
 
+// Handle streaming start
+function handleStreamStart(data) {
+  console.log('[Reader Buddy] Stream started:', data);
+  isStreamingMode = true;
+  
+  if (streamingPlayer) {
+    streamingPlayer.startStreaming(data.sampleRate || 24000);
+  }
+  
+  // Show streaming status
+  showStatus('Streaming audio...');
+  
+  // Show streaming indicator
+  if (visualFeedbackManager) {
+    visualFeedbackManager.showStreamingStatus();
+    visualFeedbackManager.showFloatingStatus('Starting audio stream...', 'info', 2000);
+  }
+}
+
+// Handle audio chunk
+function handleAudioChunk(data) {
+  if (!streamingPlayer || !isStreamingMode) {
+    console.warn('[Reader Buddy] Received audio chunk but not in streaming mode');
+    return;
+  }
+  
+  // Add chunk to streaming player
+  streamingPlayer.addChunk(data.chunk, data.chunkIndex, data.sentenceEnd);
+  
+  // Hide status after first chunk
+  if (data.chunkIndex === 0) {
+    hideStatus();
+  }
+  
+  // Update buffering status
+  if (data.sentenceIndex !== undefined && data.sentenceEnd) {
+    console.log(`[Reader Buddy] Sentence ${data.sentenceIndex} complete`);
+  }
+}
+
+// Handle streaming end
+function handleStreamEnd(data) {
+  console.log('[Reader Buddy] Stream ended:', data);
+  isStreamingMode = false;
+  
+  if (streamingPlayer) {
+    streamingPlayer.endStreaming();
+    
+    // Update audio sync with actual duration
+    if (audioSyncManager && isHighlightingEnabled && data.duration) {
+      const textToRead = selectedTextCache || '';
+      if (textToRead) {
+        audioSyncManager.setWordTimings(null, textToRead, data.duration);
+      }
+    }
+  }
+  
+  // Hide streaming indicator
+  if (visualFeedbackManager) {
+    visualFeedbackManager.hideStreamingStatus();
+    visualFeedbackManager.showFloatingStatus(
+      `Audio ready (${data.duration.toFixed(1)}s)`, 
+      'success', 
+      2000
+    );
+  }
+}
+
+// Update progress for streaming audio
+function updateStreamingProgress(progress) {
+  if (!floatingWidget) return;
+  
+  const progressFill = floatingWidget.querySelector('.progress-fill');
+  const progressHandle = floatingWidget.querySelector('.progress-handle');
+  const currentTimeSpan = floatingWidget.querySelector('.time-current');
+  const durationSpan = floatingWidget.querySelector('.time-duration');
+  
+  if (progressFill) progressFill.style.width = `${progress.progress}%`;
+  if (progressHandle) progressHandle.style.left = `${progress.progress}%`;
+  if (currentTimeSpan) currentTimeSpan.textContent = formatTime(progress.currentTime);
+  if (durationSpan) durationSpan.textContent = formatTime(progress.duration);
+  
+  // Update ARIA attributes
+  const progressBar = floatingWidget.querySelector('.progress-bar');
+  if (progressBar) progressBar.setAttribute('aria-valuenow', Math.round(progress.progress));
+  
+  // Update visual feedback manager progress
+  if (visualFeedbackManager) {
+    visualFeedbackManager.updateProgress(progress.progress);
+  }
+}
+
 // Global keyboard shortcuts
 document.addEventListener('keydown', (e) => {
   // Only handle if widget is visible and not focused on an input
@@ -722,10 +1087,154 @@ document.addEventListener('keydown', (e) => {
 window.addEventListener('unload', () => {
   stopAudio();
   removeFloatingWidget();
+  cleanupAllSystems();
 });
 
-// Initialize preferences on load
+// Initialize highlighting and synchronization systems
+function initializeHighlightingSystem() {
+  if (!textHighlighter) {
+    textHighlighter = new TextHighlighter();
+  }
+  
+  if (!audioSyncManager) {
+    audioSyncManager = new AudioSyncManager();
+    audioSyncManager.initialize(textHighlighter);
+    
+    // Set up callbacks for synchronization events
+    audioSyncManager.setCallbacks(
+      (wordIndex, wordTiming) => {
+        // Word change callback
+        console.log(`Current word: ${wordIndex}`, wordTiming);
+      },
+      (progress, currentTime) => {
+        // Progress callback - update the existing progress system
+        updateProgressFromSync(progress, currentTime);
+      }
+    );
+  }
+  
+  if (!paragraphDetector) {
+    paragraphDetector = new ParagraphDetector();
+    
+    // Initialize with callback to handle paragraph play button clicks
+    paragraphDetector.initialize((text, element) => {
+      handleParagraphPlay(text, element);
+    });
+  }
+  
+  if (!visualFeedbackManager) {
+    visualFeedbackManager = new VisualFeedbackManager();
+    visualFeedbackManager.initialize();
+  }
+  
+  if (!streamingPlayer) {
+    streamingPlayer = new StreamingAudioPlayer();
+    
+    // Set up streaming player callbacks
+    streamingPlayer.setCallbacks(
+      () => {
+        // onPlay
+        console.log('[Reader Buddy] Streaming playback started');
+        isPlaying = true;
+        isPaused = false;
+        updatePlayPauseButton();
+      },
+      () => {
+        // onEnded
+        console.log('[Reader Buddy] Streaming playback ended');
+        isPlaying = false;
+        isPaused = false;
+        updatePlayPauseButton();
+        cleanupHighlighting();
+        if (visualFeedbackManager) {
+          visualFeedbackManager.hideProgressBar();
+        }
+      },
+      (error) => {
+        // onError
+        console.error('[Reader Buddy] Streaming error:', error);
+        showError('Audio streaming error: ' + error.message);
+      },
+      (progress) => {
+        // onProgress
+        updateStreamingProgress(progress);
+      }
+    );
+  }
+}
+
+// Handle paragraph play button clicks
+function handleParagraphPlay(text, element) {
+  console.log('Playing paragraph:', text.substring(0, 50) + '...');
+  
+  // Stop any current playback
+  stopAudio();
+  
+  // Cache the paragraph text
+  selectedTextCache = text;
+  
+  // Create or show the widget near the paragraph
+  if (!floatingWidget) {
+    const rect = element.getBoundingClientRect();
+    let x = rect.left + window.scrollX;
+    let y = rect.top + window.scrollY - 10;
+    
+    // Adjust position to keep widget in viewport
+    const widgetWidth = 320;
+    const widgetHeight = 280;
+    
+    if (x + widgetWidth > window.innerWidth + window.scrollX) {
+      x = window.innerWidth + window.scrollX - widgetWidth - 20;
+    }
+    
+    if (y < window.scrollY) {
+      y = rect.bottom + window.scrollY + 10;
+    }
+    
+    createFloatingWidget(x, y);
+  }
+  
+  // Start playing the paragraph
+  setTimeout(() => {
+    playSelectedText();
+  }, 100);
+}
+
+// Handle word click events from the highlighter
+document.addEventListener('readerBuddyWordClick', (event) => {
+  const { wordIndex, timestamp } = event.detail;
+  
+  if (audioSyncManager && currentAudio && isPlaying) {
+    // Jump to the clicked word position
+    audioSyncManager.jumpToWord(wordIndex);
+  }
+});
+
+// Update progress bar from sync manager
+function updateProgressFromSync(progress, currentTime) {
+  if (!floatingWidget) return;
+  
+  const progressFill = floatingWidget.querySelector('.progress-fill');
+  const progressHandle = floatingWidget.querySelector('.progress-handle');
+  const currentTimeSpan = floatingWidget.querySelector('.time-current');
+  
+  if (progressFill) progressFill.style.width = `${progress}%`;
+  if (progressHandle) progressHandle.style.left = `${progress}%`;
+  if (currentTimeSpan) currentTimeSpan.textContent = formatTime(currentTime);
+  
+  // Update ARIA attributes
+  const progressBar = floatingWidget.querySelector('.progress-bar');
+  if (progressBar) progressBar.setAttribute('aria-valuenow', Math.round(progress));
+  
+  // Update visual feedback manager progress
+  if (visualFeedbackManager) {
+    visualFeedbackManager.updateProgress(progress);
+  }
+}
+
+// Initialize preferences and systems on load
 loadPreferences();
+initializeHighlightingSystem();
 
 // Listen for theme changes
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {

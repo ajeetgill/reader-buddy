@@ -1,22 +1,30 @@
-# Reader Buddy - Chrome Extension Implementation Plan
+# Reader Buddy - Chrome Extension
 
 ## 🎯 Project Overview
 
-Reader Buddy is a Chrome extension that enables natural text-to-speech reading of web pages using the Kokoro TTS model running locally on your machine. Similar to Speechify but completely offline and privacy-focused.
+Reader Buddy is an advanced Chrome extension that brings natural text-to-speech to any webpage using Kokoro TTS. It features streaming audio for instant playback, word-level highlighting, interactive controls, and runs 100% locally for complete privacy.
 
-### Core Features (Phase 1)
-- [x] Select text on any webpage and have it read aloud
-- [x] Uses Kokoro TTS for natural-sounding speech
-- [x] Runs 100% locally - no internet required
-- [x] No cloud APIs, no tracking, complete privacy
+### Core Features
+- [x] **Streaming Audio** - Playback starts in < 1 second with sentence-based streaming
+- [x] **Word-Level Highlighting** - Real-time synchronization between audio and text
+- [x] **Click-to-Jump Navigation** - Click any word to jump to that position
+- [x] **Auto-Play Buttons** - Hover over long paragraphs to see play buttons
+- [x] **11 Natural Voices** - American and British accents, male and female
+- [x] **Speed Control** - Adjustable playback speed from 0.5x to 4x
+- [x] **Volume Control** - Built-in volume slider
+- [x] **Draggable Widget** - Floating control panel with full audio controls
+- [x] **Keyboard Shortcuts** - Space to play/pause, arrows for speed control
+- [x] **Visual Progress Indicators** - Multiple progress tracking systems
+- [x] **100% Local** - No internet required, complete privacy
 
-### Future Features (Phase 2)
-- [ ] PDF reading support
-- [x] Speed controls (0.5x - 3x) - Backend supported, UI pending
-- [x] Voice selection (11 voices available) - Backend supported, UI pending
-- [ ] Keyboard shortcuts
-- [x] Reading progress indicators - Text highlighting implemented
-- [ ] Pause/resume functionality
+### Advanced Features
+- [x] WebSocket communication for low latency
+- [x] Web Audio API for gapless streaming playback
+- [x] Smart text segmentation with punctuation handling
+- [x] Performance optimization for large texts
+- [x] Auto-reconnection on connection loss
+- [x] Persistent user preferences
+- [x] Theme support (auto/light/dark)
 
 ## 🚀 Setup Steps
 
@@ -32,9 +40,11 @@ cd backend
 ./setup_macos.sh
 
 # Start the server (choose one)
-./start_server.sh     # HTTP version
+./start_streaming.sh  # Streaming version (recommended - instant playback)
 # OR
-./start_ws.sh         # WebSocket version (recommended - better performance)
+./start_ws.sh         # Standard WebSocket version
+# OR
+./start_server.sh     # HTTP version (legacy)
 ```
 
 ### Quick Start (Linux)
@@ -49,9 +59,11 @@ cd backend
 ./setup.sh
 
 # Start the server (choose one)
-./start_server.sh     # HTTP version
+./start_streaming.sh  # Streaming version (recommended - instant playback)
 # OR
-./start_ws.sh         # WebSocket version (recommended - better performance)
+./start_ws.sh         # Standard WebSocket version
+# OR
+./start_server.sh     # HTTP version (legacy)
 ```
 
 ### 3. Start Development
@@ -71,11 +83,13 @@ reader-buddy/
 ├── backend/                  # Python Flask server
 │   ├── requirements.txt      # Python dependencies
 │   ├── server.py            # HTTP Flask server with Kokoro TTS
-│   ├── server_ws.py         # WebSocket server (recommended)
+│   ├── server_ws.py         # WebSocket server
+│   ├── server_streaming.py  # Streaming WebSocket server (recommended)
 │   ├── setup.sh             # Linux setup script
 │   ├── setup_macos.sh       # macOS setup script
 │   ├── start_server.sh      # HTTP server startup script
-│   └── start_ws.sh          # WebSocket server startup script
+│   ├── start_ws.sh          # WebSocket server startup script
+│   └── start_streaming.sh   # Streaming server startup script
 ├── extension/               # Chrome extension files
 │   ├── manifest.json        # Extension configuration
 │   ├── popup.html          # Extension popup UI
@@ -83,10 +97,16 @@ reader-buddy/
 │   │   ├── popup.css       # Popup styles
 │   │   └── content.css     # Content script styles
 │   ├── js/                 # JavaScript files
-│   │   ├── background.js   # HTTP service worker
-│   │   ├── background_ws.js # WebSocket service worker
-│   │   ├── content.js      # Content script
-│   │   └── popup.js        # Popup script
+│   │   ├── background.js         # HTTP service worker
+│   │   ├── background_ws.js      # WebSocket service worker
+│   │   ├── background_streaming.js # Streaming service worker (recommended)
+│   │   ├── content.js            # Main content script
+│   │   ├── popup.js              # Popup script
+│   │   ├── text-highlighter.js   # Word-level highlighting engine
+│   │   ├── audio-sync.js         # Audio-text synchronization
+│   │   ├── paragraph-detector.js # Auto paragraph button insertion
+│   │   ├── visual-feedback.js    # Progress indicators and animations
+│   │   └── streaming-audio-player.js # Web Audio API streaming player
 │   └── images/             # Extension icons
 │       ├── icon.svg        # Source SVG icon
 │       ├── icon16.png      # Toolbar icon
@@ -143,8 +163,7 @@ reader-buddy/
 1. **Start Backend Server**
    ```bash
    cd backend
-   source venv/bin/activate
-   python server.py
+   ./start_streaming.sh  # Recommended for instant playback
    ```
 
 2. **Load Extension in Chrome**
@@ -194,31 +213,29 @@ reader-buddy/
 ## ✅ Implementation Status
 
 ### Completed Features
-- [x] Flask backend server with Kokoro TTS integration
-- [x] WebSocket server for better performance (recommended)
-- [x] Chrome extension with Manifest V3
-- [x] Text selection with floating speaker button
-- [x] Right-click context menu integration
-- [x] Audio playback with text highlighting
-- [x] Backend health monitoring
-- [x] CORS configuration for chrome-extension://*
-- [x] Error handling and user notifications
-- [x] Virtual environment setup scripts
-- [x] Platform-specific setup (macOS/Linux)
-- [x] 11 voice options available in backend
-- [x] Speed control (0.5x-2.0x) in backend
-- [x] End-user documentation
-- [x] WebSocket support with automatic reconnection
+- [x] **Streaming Audio System** - Sentence-based streaming for instant playback
+- [x] **Web Audio API Integration** - Gapless audio chunk scheduling
+- [x] **Word-Level Highlighting** - Real-time synchronization with audio
+- [x] **Click-to-Jump Navigation** - Interactive word clicking
+- [x] **Auto Paragraph Detection** - Play buttons for long paragraphs
+- [x] **Full Audio Controls** - Play/pause/stop/skip with keyboard support
+- [x] **Speed & Volume Controls** - Real-time adjustable (0.5x-4x speed)
+- [x] **Voice Selection** - 11 natural voices with dropdown selector
+- [x] **Draggable Widget** - Minimizable floating control panel
+- [x] **Visual Progress Tracking** - Multiple progress indicators
+- [x] **Theme Support** - Auto/light/dark themes
+- [x] **Persistent Preferences** - Saves user settings
+- [x] **Auto-Reconnection** - Handles connection drops gracefully
+- [x] **Performance Optimization** - Handles large texts efficiently
+- [x] **Keyboard Shortcuts** - Space, arrows, Escape for controls
 
 ### Pending Features
-- [ ] Voice selection UI in popup
-- [ ] Speed control slider in popup
-- [ ] Keyboard shortcuts
-- [ ] Pause/resume functionality
 - [ ] PDF support
-- [ ] Options page for settings
-- [ ] Text chunking for very long selections
-- [ ] Audio caching
+- [ ] Browser action keyboard shortcut
+- [ ] Options page for advanced settings
+- [ ] Export audio functionality
+- [ ] Reading history
+- [ ] Bookmarks within audio
 
 ## 🚢 Next Steps
 
@@ -230,4 +247,4 @@ reader-buddy/
 
 ---
 
-**Status**: Phase 1 complete! The extension is fully functional with local TTS. Ready for Phase 2 enhancements.
+**Status**: All major features implemented! The extension now includes streaming audio, word-level highlighting, interactive navigation, and a full-featured control widget. Ready for production use.

@@ -6,19 +6,27 @@
   "permissions": [
     "activeTab",
     "storage",
-    "contextMenus"
+    "contextMenus",
+    "alarms"
   ],
   "host_permissions": [
     "http://localhost:8000/*",
     "ws://localhost:8001/*"
   ],
   "background": {
-    "service_worker": "js/background_ws.js"
+    "service_worker": "js/background_streaming.js"
   },
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["js/content.js"],
+      "js": [
+        "js/streaming-audio-player.js",
+        "js/text-highlighter.js",
+        "js/audio-sync.js", 
+        "js/paragraph-detector.js",
+        "js/visual-feedback.js",
+        "js/content.js"
+      ],
       "css": ["css/content.css"]
     }
   ],

@@ -1,6 +1,6 @@
 # Reader Buddy - How to Use
 
-Reader Buddy is a Chrome extension that converts selected text to natural-sounding speech using the local Kokoro TTS engine.
+Reader Buddy is an advanced Chrome extension that converts selected text to natural-sounding speech using the local Kokoro TTS engine. It features instant streaming playback, word-level highlighting, interactive controls, and runs 100% locally for complete privacy.
 
 ## Prerequisites
 
@@ -52,12 +52,14 @@ cd reader-buddy
 
 3. Start the TTS server (choose one):
    ```bash
-   ./start_server.sh    # Standard HTTP server
+   ./start_streaming.sh  # Streaming server (recommended - instant playback)
    # OR
-   ./start_ws.sh        # WebSocket server (recommended for better performance)
+   ./start_ws.sh         # Standard WebSocket server
+   # OR
+   ./start_server.sh     # HTTP server (legacy)
    ```
    
-   The server will start on `http://localhost:8000` (health check) and `ws://localhost:8001` (WebSocket) if using WebSocket version. Keep this terminal window open.
+   The server will start on `http://localhost:8000` (health check) and `ws://localhost:8001` (WebSocket). The streaming version provides instant audio playback (< 1 second) by progressively sending audio chunks. Keep this terminal window open.
    
    **Note**: The first time you use a voice, Kokoro will download the model files (~50-100MB per voice). This is a one-time download per voice.
 
@@ -72,10 +74,19 @@ cd reader-buddy
 
 ## Using Reader Buddy
 
-### Method 1: Text Selection Button
+### Method 1: Text Selection Widget
 1. Select any text on a webpage
-2. A small speaker button will appear near your selection
-3. Click the button to hear the text read aloud
+2. A floating control widget appears with audio controls
+3. The widget includes:
+   - Play/Pause button
+   - Stop button
+   - Skip forward/backward (5 seconds)
+   - Progress bar (click to jump to any position)
+   - Speed control (0.5x to 4x)
+   - Volume control
+   - Voice selection (11 natural voices)
+   - Minimize/expand toggle
+   - Draggable interface
 
 ### Method 2: Right-Click Context Menu
 1. Select text on any webpage
@@ -87,16 +98,42 @@ cd reader-buddy
 2. Select text on the current page
 3. Click "Read Selected Text" in the popup
 
-### Stopping Audio
-- Click the "Stop" button in the extension popup
-- Or click the stop button that appears while audio is playing
+### Method 4: Paragraph Play Buttons
+1. Hover over any paragraph with 50+ words
+2. A play button appears on the left
+3. Click to read that entire paragraph
+
+### Audio Controls
+- **Play/Pause**: Click the play button or press Space
+- **Stop**: Click the stop button
+- **Skip**: Use the forward/backward buttons (±5 seconds)
+- **Jump to Position**: Click anywhere on the progress bar
+- **Speed Control**: Adjust slider or use arrow keys (up/down)
+- **Volume**: Adjust the volume slider
+- **Word Navigation**: Click any highlighted word to jump there
 
 ## Features
 
-- **Natural Voice**: Uses Kokoro TTS for high-quality speech synthesis
-- **Text Highlighting**: Highlights text as it's being read
-- **Multiple Voices**: Supports various voice options (configurable in future versions)
-- **Adjustable Speed**: Speech rate can be adjusted (coming soon)
+### Core Features
+- **Streaming Audio**: Playback starts in < 1 second with progressive loading
+- **Word-Level Highlighting**: Real-time synchronization between audio and text
+- **Click-to-Jump**: Click any word to jump to that position in the audio
+- **Auto Play Buttons**: Hover over long paragraphs to see play buttons
+- **11 Natural Voices**: American and British accents, male and female options
+- **Speed Control**: Adjustable from 0.5x to 4x speed
+- **Volume Control**: Built-in volume adjustment
+- **Draggable Widget**: Moveable control panel that remembers position
+
+### Advanced Features
+- **Keyboard Shortcuts**: 
+  - Space: Play/Pause
+  - Arrow Up/Down: Adjust speed
+  - Shift + Arrow Left/Right: Skip ±5 seconds
+  - Escape: Close widget
+- **Visual Progress**: Multiple progress indicators
+- **Theme Support**: Auto/Light/Dark themes
+- **Persistent Settings**: Remembers your preferences
+- **Performance Optimized**: Handles large texts efficiently
 
 ## Troubleshooting
 
@@ -133,19 +170,33 @@ cd reader-buddy
 - Models are stored in `~/.cache/kokoro/` (you can delete this folder to re-download)
 - Subsequent uses will be much faster
 
-## Advanced Configuration
+## Voice Options
 
-### Changing the Default Voice
-Edit `backend/server.py` and modify the `voice` variable in the `/tts` endpoint.
+Reader Buddy includes 11 high-quality voices:
 
-Available voices:
-- `af`, `af_bella`, `af_nicole`, `af_sarah`, `af_sky` (American Female)
-- `am_adam`, `am_michael` (American Male)
-- `bf_emma`, `bf_isabella` (British Female)
-- `bm_george`, `bm_lewis` (British Male)
+### American Voices
+- **Female**: Bella, Nicole, Sarah, Sky, Heart
+- **Male**: Adam, Michael
 
-### Adjusting Speech Speed
-The backend supports speed adjustment between 0.5x and 2.0x. This feature will be exposed in the UI in future versions.
+### British Voices
+- **Female**: Emma, Isabella
+- **Male**: George, Lewis
+
+You can change voices using the dropdown in the control widget. Your selection is saved automatically.
+
+## Keyboard Shortcuts
+
+### Widget Controls
+- **Space**: Play/Pause audio
+- **Escape**: Close widget
+- **Arrow Up**: Increase speed (+0.25x)
+- **Arrow Down**: Decrease speed (-0.25x)
+- **Shift + Arrow Left**: Skip backward 5 seconds
+- **Shift + Arrow Right**: Skip forward 5 seconds
+
+### During Playback
+- **Click any word**: Jump to that position
+- **Click progress bar**: Jump to specific time
 
 ## Technical Details
 
@@ -158,11 +209,23 @@ Reader Buddy uses espeak-ng for text-to-phoneme conversion. This helps Kokoro TT
 This ensures accurate pronunciation of irregular spellings, homographs, and foreign words.
 
 ### System Architecture
-1. **Chrome Extension** → Captures selected text
-2. **Local Flask Server** → Processes requests on localhost:8000
-3. **espeak-ng** → Converts text to phonemes
-4. **Kokoro TTS** → Neural network generates natural speech
-5. **Audio Stream** → Returned to browser for playback
+
+#### Streaming Mode (Recommended)
+1. **Chrome Extension** → Captures selected text and initializes word wrapping
+2. **WebSocket Connection** → Maintains persistent connection to server
+3. **Flask Server** → Splits text into sentences for natural prosody
+4. **espeak-ng** → Converts text to phonemes for accurate pronunciation
+5. **Kokoro TTS** → Generates audio chunks progressively
+6. **Streaming Protocol** → Sends PCM16 audio chunks as they're generated
+7. **Web Audio API** → Schedules chunks for gapless playback
+8. **Word Synchronization** → Highlights words in real-time with audio
+
+#### Key Components
+- **Text Highlighter**: Wraps words in interactive spans
+- **Audio Sync Manager**: Coordinates audio timing with highlighting
+- **Streaming Player**: Web Audio API-based progressive player
+- **Paragraph Detector**: Auto-detects long content for play buttons
+- **Visual Feedback**: Progress bars and status indicators
 
 ## Privacy & Security
 

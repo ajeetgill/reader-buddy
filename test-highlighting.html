@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reader Buddy - Highlighting Test</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            line-height: 1.6;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 40px 20px;
+            background: #f5f5f5;
+        }
+        
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+        }
+        
+        .subtitle {
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 14px;
+        }
+        
+        .test-section {
+            margin: 30px 0;
+            padding: 20px;
+            background: #f9f9f9;
+            border-radius: 4px;
+            border-left: 4px solid #4CAF50;
+        }
+        
+        .test-section h2 {
+            margin-top: 0;
+            color: #4CAF50;
+            font-size: 18px;
+        }
+        
+        .test-text {
+            margin: 15px 0;
+            line-height: 1.8;
+        }
+        
+        .instructions {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 4px;
+            margin-bottom: 30px;
+            border-left: 4px solid #2196F3;
+        }
+        
+        .instructions h3 {
+            margin-top: 0;
+            color: #1976d2;
+        }
+        
+        .complex-text {
+            font-size: 16px;
+        }
+        
+        .complex-text em {
+            color: #666;
+            font-style: italic;
+        }
+        
+        .complex-text strong {
+            color: #333;
+            font-weight: 600;
+        }
+        
+        code {
+            background: #f5f5f5;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 14px;
+        }
+        
+        .nested-structure {
+            margin: 20px 0;
+        }
+        
+        .nested-structure > div {
+            margin: 10px 0;
+            padding: 10px;
+            background: #fff;
+            border: 1px solid #e0e0e0;
+            border-radius: 4px;
+        }
+        
+        .status {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            padding: 10px 20px;
+            background: #4CAF50;
+            color: white;
+            border-radius: 4px;
+            font-size: 14px;
+            display: none;
+        }
+        
+        .status.visible {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Reader Buddy Highlighting Test Page</h1>
+        <p class="subtitle">Test the word highlighting feature with different text structures</p>
+        
+        <div class="instructions">
+            <h3>📋 Testing Instructions:</h3>
+            <ol>
+                <li>Make sure the Reader Buddy extension is loaded</li>
+                <li>Select any text on this page with your mouse</li>
+                <li>Click the play button in the Reader Buddy widget</li>
+                <li>Watch for yellow highlighting on each word as it's spoken</li>
+                <li>Check the browser console (F12) for debug messages</li>
+            </ol>
+        </div>
+        
+        <div class="test-section">
+            <h2>Test 1: Simple Paragraph</h2>
+            <p class="test-text">
+                This is a simple paragraph with plain text. When you select this text and play it with Reader Buddy, each word should be highlighted in yellow as it is spoken. The highlighting should move smoothly from word to word.
+            </p>
+        </div>
+        
+        <div class="test-section">
+            <h2>Test 2: Text with Formatting</h2>
+            <p class="test-text complex-text">
+                This paragraph contains <strong>bold text</strong>, <em>italic text</em>, and even some <code>inline code</code>. The highlighting should work correctly across all these different formatting styles without breaking the layout.
+            </p>
+        </div>
+        
+        <div class="test-section">
+            <h2>Test 3: Nested Structure</h2>
+            <div class="nested-structure">
+                <div>
+                    <p>This is text inside a nested div structure.</p>
+                </div>
+                <div>
+                    <p>Here's another paragraph in a different div. The highlighter should handle this complex DOM structure properly.</p>
+                </div>
+            </div>
+        </div>
+        
+        <div class="test-section">
+            <h2>Test 4: Long Text</h2>
+            <p class="test-text">
+                Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum. This longer text tests the performance of the highlighting system with more words.
+            </p>
+        </div>
+        
+        <div class="test-section">
+            <h2>Test 5: Special Characters</h2>
+            <p class="test-text">
+                Test with special characters: "quotes", 'apostrophes', dashes—like this, and other punctuation! Does it work? Let's see... It should handle $pecial characters, @mentions, #hashtags, and even math: 2+2=4.
+            </p>
+        </div>
+        
+        <div class="test-section">
+            <h2>Test 6: Multiple Languages</h2>
+            <p class="test-text">
+                English text mixed with other languages: Bonjour! ¿Cómo estás? Здравствуйте! こんにちは。The highlighter should handle Unicode characters properly.
+            </p>
+        </div>
+    </div>
+    
+    <div class="status" id="status">
+        Highlighting active
+    </div>
+    
+    <script>
+        // Monitor for highlighting
+        let observer = new MutationObserver((mutations) => {
+            mutations.forEach((mutation) => {
+                if (mutation.type === 'childList' || mutation.type === 'attributes') {
+                    const highlightedWords = document.querySelectorAll('.rb-word');
+                    const currentWord = document.querySelector('.rb-word-current');
+                    
+                    if (highlightedWords.length > 0) {
+                        console.log(`[Test Page] Found ${highlightedWords.length} highlighted words`);
+                        document.getElementById('status').classList.add('visible');
+                        
+                        if (currentWord) {
+                            console.log(`[Test Page] Current word: "${currentWord.textContent}"`);
+                        }
+                    }
+                }
+            });
+        });
+        
+        observer.observe(document.body, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['class']
+        });
+        
+        // Log when text is selected
+        document.addEventListener('mouseup', () => {
+            const selection = window.getSelection();
+            if (selection.toString().trim()) {
+                console.log(`[Test Page] Text selected: "${selection.toString().substring(0, 50)}..."`);
+            }
+        });
+        
+        // Listen for Reader Buddy events
+        document.addEventListener('readerBuddyWordClick', (event) => {
+            console.log('[Test Page] Word clicked:', event.detail);
+        });
+    </script>
+</body>
+</html>

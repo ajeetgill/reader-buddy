@@ -820,6 +820,54 @@
   background-color: rgba(33, 150, 243, 0.15) !important;
 }
 
+/* Simple text sync styles */
+.rb-text-synced {
+  position: relative;
+  line-height: 1.6;
+}
+
+.rb-simple-sentence {
+  transition: all 0.3s ease;
+  padding: 2px 0;
+  border-radius: 4px;
+  position: relative;
+  display: inline;
+}
+
+.rb-simple-sentence.rb-sentence-current {
+  background-color: #ffeb3b !important;
+  color: #333 !important;
+  font-weight: 500;
+  padding: 4px 6px !important;
+  box-shadow: 0 2px 8px rgba(255, 235, 59, 0.4);
+  animation: rb-simple-highlight 0.5s ease-in-out;
+}
+
+.rb-simple-sentence.rb-sentence-previous {
+  background-color: rgba(158, 158, 158, 0.1) !important;
+  color: inherit;
+  opacity: 0.8;
+}
+
+.rb-simple-sentence.rb-sentence-upcoming {
+  opacity: 0.9;
+}
+
+@keyframes rb-simple-highlight {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 2px 8px rgba(255, 235, 59, 0.4);
+  }
+  50% {
+    transform: scale(1.02);
+    box-shadow: 0 4px 12px rgba(255, 235, 59, 0.6);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 2px 8px rgba(255, 235, 59, 0.4);
+  }
+}
+
 /* Accessibility */
 .reader-buddy-widget:focus-within {
   box-shadow: 0 0 0 3px rgba(76, 175, 80, 0.3);

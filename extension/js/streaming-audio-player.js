@@ -73,7 +73,7 @@ class StreamingAudioPlayer {
   }
 
   // Add audio chunk to the streaming buffer
-  async addChunk(base64Audio, chunkIndex, sentenceEnd = false) {
+  async addChunk(base64Audio, chunkIndex, batchComplete = false) {
     if (!this.isStreaming) {
       console.warn('[StreamingAudioPlayer] Not in streaming mode');
       return;
@@ -102,12 +102,12 @@ class StreamingAudioPlayer {
       );
       audioBuffer.getChannelData(0).set(float32);
       
-      // Store chunk info
+      // Store chunk info with batch information
       const chunkInfo = {
         buffer: audioBuffer,
         index: chunkIndex,
         duration: audioBuffer.duration,
-        sentenceEnd: sentenceEnd
+        batchComplete: batchComplete
       };
       
       this.chunks.push(chunkInfo);

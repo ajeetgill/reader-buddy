@@ -22,6 +22,7 @@ let textHighlighter = null;
 let sentenceHighlighter = null;
 let audioSyncManager = null;
 let sentenceAudioSync = null;
+let simpleTextSync = null; // New simple sync system
 let paragraphDetector = null;
 let visualFeedbackManager = null;
 let streamingPlayer = null;
@@ -238,6 +239,10 @@ function setupWidgetEventListeners() {
       if (speedValue) speedValue.textContent = `${currentSpeed}x`;
       if (currentAudio) {
         currentAudio.playbackRate = currentSpeed;
+      }
+      // Update simple sync speed
+      if (simpleTextSync && simpleTextSync.getState().isActive) {
+        simpleTextSync.updateSpeed(currentSpeed);
       }
       savePreferences();
     });
@@ -484,57 +489,74 @@ function playSelectedText() {
   
   showStatus('Generating speech...');
   
-  // Initialize highlighting for the selected text
-  if (textHighlighter && textToRead.trim().length > 0) {
+  // Initialize simple text sync for highlighting
+  if (simpleTextSync && textToRead.trim().length > 0) {
     const startTime = performance.now();
     const wordCount = textToRead.split(/\s+/).length;
     
-    console.log('[Reader Buddy] Attempting to initialize highlighting...');
+    console.log('[Reader Buddy] Initializing simple text sync...');
     console.log(`[Reader Buddy] Text length: ${textToRead.length}, Word count: ${wordCount}`);
     
     try {
-      const success = textHighlighter.initializeHighlighting(textToRead);
-      if (success) {
-        isHighlightingEnabled = true;
-        currentPlayingContainer = textHighlighter.textContainer;
-        
-        // Add visual indicator that text is interactive
-        if (currentPlayingContainer) {
-          currentPlayingContainer.classList.add('rb-text-interactive');
-          console.log(`[Reader Buddy] Container marked as interactive: ${currentPlayingContainer.tagName}.${currentPlayingContainer.className}`);
+      // Find the container for the selected text
+      const selection = window.getSelection();
+      let container = null;
+      
+      if (selection.rangeCount > 0) {
+        const range = selection.getRangeAt(0);
+        container = range.commonAncestorContainer;
+        if (container.nodeType === Node.TEXT_NODE) {
+          container = container.parentElement;
         }
-        
-        // Track performance
-        const endTime = performance.now();
-        performanceStats.highlightingTime = endTime - startTime;
-        performanceStats.wordCount = wordCount;
-        performanceStats.lastUpdate = Date.now();
-        
-        const stats = textHighlighter.getStats();
-        console.log(`[Reader Buddy] Highlighting initialized successfully:`, {
-          time: `${performanceStats.highlightingTime.toFixed(2)}ms`,
-          words: stats.wordCount,
-          container: stats.container
-        });
+      }
+      
+      if (container) {
+        const success = simpleTextSync.initialize(textToRead, container);
+        if (success) {
+          isHighlightingEnabled = true;
+          currentPlayingContainer = container;
+          
+          // Set up progress callback
+          simpleTextSync.onProgress((progress) => {
+            console.log(`[Reader Buddy] Sync progress:`, progress);
+            // Update progress bar if visible
+            if (floatingWidget) {
+              const progressBar = floatingWidget.querySelector('.progress-fill');
+              if (progressBar) {
+                progressBar.style.width = `${progress.progress}%`;
+              }
+              const currentTimeSpan = floatingWidget.querySelector('.time-current');
+              if (currentTimeSpan) {
+                currentTimeSpan.textContent = formatTime(progress.elapsed);
+              }
+            }
+          });
+          
+          // Track performance
+          const endTime = performance.now();
+          performanceStats.highlightingTime = endTime - startTime;
+          performanceStats.wordCount = wordCount;
+          performanceStats.lastUpdate = Date.now();
+          
+          console.log(`[Reader Buddy] Simple sync initialized successfully:`, {
+            time: `${performanceStats.highlightingTime.toFixed(2)}ms`,
+            sentences: simpleTextSync.getState().sentences
+          });
+        } else {
+          console.warn('[Reader Buddy] Failed to initialize simple text sync');
+          isHighlightingEnabled = false;
+        }
       } else {
-        console.warn('[Reader Buddy] Failed to initialize text highlighting');
+        console.warn('[Reader Buddy] No suitable container found for text sync');
         isHighlightingEnabled = false;
-        
-        // Try to provide more context about the failure
-        const selection = window.getSelection();
-        console.log('[Reader Buddy] Selection info:', {
-          rangeCount: selection.rangeCount,
-          isCollapsed: selection.isCollapsed,
-          textLength: textToRead.length
-        });
       }
     } catch (error) {
-      console.error('[Reader Buddy] Error during highlighting initialization:', error);
+      console.error('[Reader Buddy] Error during sync initialization:', error);
       isHighlightingEnabled = false;
     }
   } else {
-    console.log('[Reader Buddy] Highlighting not initialized:', {
-      hasHighlighter: !!textHighlighter,
+    console.log('[Reader Buddy] Simple sync not initialized:', {
+      hasSimpleSync: !!simpleTextSync,
       textLength: textToRead?.length || 0
     });
   }
@@ -581,13 +603,17 @@ function cleanupHighlighting() {
     sentenceAudioSync.reset();
   }
   
+  if (simpleTextSync) {
+    simpleTextSync.cleanup();
+  }
+  
   if (currentPlayingContainer) {
-    currentPlayingContainer.classList.remove('rb-text-interactive', 'rb-playing');
+    currentPlayingContainer.classList.remove('rb-text-interactive', 'rb-playing', 'rb-text-synced');
     currentPlayingContainer = null;
   }
   
-  // Remove progress overlay
-  removeProgressOverlay();
+  // Progress overlay disabled
+  // removeProgressOverlay();
   
   isHighlightingEnabled = true; // Keep enabled for next use
 }
@@ -619,6 +645,10 @@ function pauseAudio() {
     
     if (sentenceAudioSync) {
       sentenceAudioSync.pause();
+    }
+    
+    if (simpleTextSync) {
+      simpleTextSync.pause();
     }
     
     console.log('[Reader Buddy] Streaming audio paused');
@@ -653,6 +683,10 @@ function resumeAudio() {
       sentenceAudioSync.resume();
     }
     
+    if (simpleTextSync) {
+      simpleTextSync.resume();
+    }
+    
     console.log('[Reader Buddy] Streaming audio resumed');
   } else if (currentAudio && isPaused) {
     currentAudio.play().catch(error => {
@@ -665,6 +699,10 @@ function resumeAudio() {
     // Resume synchronization
     if (audioSyncManager) {
       audioSyncManager.resume();
+    }
+    
+    if (simpleTextSync) {
+      simpleTextSync.resume();
     }
   }
 }
@@ -739,17 +777,13 @@ function playAudio(audioUrl) {
     audioDuration = currentAudio.duration;
     updateProgress();
     
-    // Try to start synchronization if it wasn't started yet
-    if (audioSyncManager && isHighlightingEnabled && !audioSyncManager.isActive()) {
-      const textToRead = selectedTextCache || '';
-      if (textToRead && audioDuration > 0) {
-        console.log('[Reader Buddy] Starting sync after metadata loaded');
-        audioSyncManager.setWordTimings(null, textToRead, audioDuration);
-        audioSyncManager.startSync(currentAudio);
-        
-        if (currentPlayingContainer) {
-          currentPlayingContainer.classList.add('rb-playing');
-        }
+    // Start simple sync if not already started
+    if (simpleTextSync && isHighlightingEnabled && !simpleTextSync.getState().isActive) {
+      console.log('[Reader Buddy] Starting simple sync after metadata loaded');
+      simpleTextSync.start(currentSpeed);
+      
+      if (currentPlayingContainer) {
+        currentPlayingContainer.classList.add('rb-playing');
       }
     }
   });
@@ -763,71 +797,30 @@ function playAudio(audioUrl) {
     
     console.log('[Reader Buddy] Audio started playing, highlighting status:', {
       isHighlightingEnabled,
-      hasTextHighlighter: !!textHighlighter,
-      highlighterActive: textHighlighter?.isHighlightingActive(),
-      wordCount: textHighlighter?.getTotalWords()
+      hasSimpleSync: !!simpleTextSync,
+      syncActive: simpleTextSync?.getState().isActive
     });
     
-    // Start audio-text synchronization
-    if (audioSyncManager && isHighlightingEnabled) {
-      // Initialize word timings based on audio duration and text
-      const textToRead = selectedTextCache || '';
+    // Start simple text synchronization
+    if (simpleTextSync && isHighlightingEnabled) {
+      console.log('[Reader Buddy] Starting simple text sync with speed:', currentSpeed);
+      simpleTextSync.start(currentSpeed);
       
-      // For streaming mode, we need to handle sync differently
-      if (isStreamingMode && streamingPlayer) {
-        console.log('[Reader Buddy] Setting up sync for streaming mode');
-        
-        // We'll use the streaming player as the "audio" source
-        if (textToRead) {
-          // Estimate duration based on text length and speed
-          const estimatedDuration = (textToRead.length / 150) * (1 / currentSpeed); // Rough estimate
-          audioSyncManager.setWordTimings(null, textToRead, estimatedDuration);
-          audioSyncManager.startSync(streamingPlayer);
-          
-          // Add playing indicator to container
-          if (currentPlayingContainer) {
-            currentPlayingContainer.classList.add('rb-playing');
-          }
-          
-          // Show visual feedback for reading progress
-          if (visualFeedbackManager) {
-            visualFeedbackManager.showProgressBar();
-            visualFeedbackManager.addTextInteractionFeedback(currentPlayingContainer);
-          }
-        }
-      } else if (textToRead && currentAudio.duration > 0) {
-        console.log('[Reader Buddy] Initializing audio-text synchronization:', {
-          textLength: textToRead.length,
-          audioDuration: currentAudio.duration,
-          highlighterActive: textHighlighter?.isHighlightingActive()
-        });
-        
-        audioSyncManager.setWordTimings(null, textToRead, currentAudio.duration);
-        audioSyncManager.startSync(currentAudio);
-        
-        // Add playing indicator to container
-        if (currentPlayingContainer) {
-          currentPlayingContainer.classList.add('rb-playing');
-          console.log('[Reader Buddy] Added playing class to container');
-        }
-        
-        // Show visual feedback for reading progress
-        if (visualFeedbackManager) {
-          visualFeedbackManager.showProgressBar();
-          visualFeedbackManager.addTextInteractionFeedback(currentPlayingContainer);
-        }
-        
-        console.log('[Reader Buddy] Audio-text synchronization started successfully');
-      } else {
-        console.warn('[Reader Buddy] Cannot start sync - missing data:', {
-          hasText: !!textToRead,
-          textLength: textToRead?.length || 0,
-          audioDuration: currentAudio?.duration || 0
-        });
+      // Add playing indicator to container
+      if (currentPlayingContainer) {
+        currentPlayingContainer.classList.add('rb-playing');
       }
+      
+      // Show visual feedback for reading progress
+      if (visualFeedbackManager) {
+        visualFeedbackManager.showProgressBar();
+        visualFeedbackManager.addTextInteractionFeedback(currentPlayingContainer);
+      }
+      
+      console.log('[Reader Buddy] Simple text synchronization started successfully');
     } else {
       console.log('[Reader Buddy] Sync not started:', {
-        hasAudioSyncManager: !!audioSyncManager,
+        hasSimpleSync: !!simpleTextSync,
         isHighlightingEnabled
       });
     }
@@ -922,6 +915,10 @@ function stopAudioOnly() {
   // Pause synchronization but don't clean it up
   if (audioSyncManager) {
     audioSyncManager.pause();
+  }
+  
+  if (simpleTextSync) {
+    simpleTextSync.pause();
   }
 }
 
@@ -1062,45 +1059,19 @@ function handleStreamStart(data) {
     streamingPlayer.startStreaming(data.sampleRate || 24000);
   }
   
-  // Initialize sentence highlighting
-  if (isHighlightingEnabled && selectedTextCache) {
-    if (!sentenceHighlighter) {
-      sentenceHighlighter = new SentenceHighlighter();
+  // Use simple text sync for streaming
+  if (isHighlightingEnabled && selectedTextCache && simpleTextSync) {
+    // Simple sync is already initialized in playSelectedText
+    // Just ensure it's started
+    if (!simpleTextSync.getState().isActive) {
+      console.log('[Reader Buddy] Starting simple sync for streaming');
+      simpleTextSync.start(currentSpeed);
     }
-    
-    const container = currentPlayingContainer || null;
-    const numSentences = sentenceHighlighter.initializeHighlighting(selectedTextCache, container);
-    
-    // Initialize sentence audio sync
-    if (!sentenceAudioSync) {
-      sentenceAudioSync = new SentenceAudioSync();
-    }
-    
-    sentenceAudioSync.initialize(sentenceHighlighter, streamingPlayer);
-    sentenceAudioSync.startStreaming(data.totalSentences || numSentences);
-    
-    // Set up progress callback
-    sentenceAudioSync.onProgress((progress) => {
-      updateProgressOverlay(progress.currentSentence, progress.totalSentences, progress.percentage);
-      
-      // Update widget progress if visible
-      if (floatingWidget) {
-        const progressBar = floatingWidget.querySelector('.progress-fill');
-        if (progressBar) {
-          progressBar.style.width = `${progress.percentage}%`;
-        }
-      }
-    });
-    
-    // Set up sentence click handler
-    sentenceHighlighter.onSentenceClick((sentenceIndex) => {
-      sentenceAudioSync.jumpToSentence(sentenceIndex);
-    });
   }
   
-  // Create progress overlay
-  createProgressOverlay();
-  updateProgressOverlay(0, data.totalSentences || 1, 0);
+  // Progress overlay disabled - no longer showing sentence counter
+  // createProgressOverlay();
+  // updateProgressOverlay(0, data.totalSentences || 1, 0);
   
   // Don't show excessive notifications
   // Only show brief status
@@ -1115,22 +1086,20 @@ function handleAudioChunk(data) {
     return;
   }
   
-  // Add chunk to streaming player
-  streamingPlayer.addChunk(data.chunk, data.chunkIndex, data.sentenceEnd);
+  // Add chunk to streaming player with batch information
+  streamingPlayer.addChunk(data.chunk, data.chunkIndex, data.batchComplete);
   
   // Hide status after first chunk
   if (data.chunkIndex === 0) {
     hideStatus();
   }
   
-  // Handle sentence boundaries for highlighting
-  if (data.sentenceIndex !== undefined && data.sentenceEnd && sentenceAudioSync) {
-    console.log(`[Reader Buddy] Sentence ${data.sentenceIndex} complete`);
-    
-    // Calculate approximate duration for this sentence
-    const currentTime = streamingPlayer.getCurrentTime();
-    sentenceAudioSync.onSentenceBoundary(data.sentenceIndex, currentTime);
+  // Log batch information for debugging
+  if (data.batchComplete) {
+    console.log(`[Reader Buddy] Batch complete: sentences ${data.batchStart}-${data.batchEnd}`);
   }
+  
+  // Simple sync handles timing automatically
 }
 
 // Handle streaming end
@@ -1142,10 +1111,10 @@ function handleStreamEnd(data) {
     streamingPlayer.endStreaming();
   }
   
-  // Hide progress overlay when done
-  setTimeout(() => {
-    removeProgressOverlay();
-  }, 2000);
+  // Progress overlay disabled
+  // setTimeout(() => {
+  //   removeProgressOverlay();
+  // }, 2000);
   
   // Don't show completion toast - let the audio speak for itself
   console.log(`[Reader Buddy] Audio duration: ${data.duration.toFixed(1)}s`);
@@ -1197,6 +1166,10 @@ window.addEventListener('unload', () => {
 function initializeHighlightingSystem() {
   if (!textHighlighter) {
     textHighlighter = new TextHighlighter();
+  }
+  
+  if (!simpleTextSync) {
+    simpleTextSync = new SimpleTextSync();
   }
   
   if (!audioSyncManager) {

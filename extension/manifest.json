@@ -24,7 +24,8 @@
         "js/text-highlighter.js",
         "js/sentence-highlighter.js",
         "js/audio-sync.js",
-        "js/sentence-audio-sync.js", 
+        "js/sentence-audio-sync.js",
+        "js/simple-text-sync.js",
         "js/paragraph-detector.js",
         "js/visual-feedback.js",
         "js/content.js"

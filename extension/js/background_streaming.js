@@ -160,7 +160,7 @@ function handleStreamStart(data) {
 
 // Handle audio chunk message
 function handleAudioChunk(data) {
-  const { requestId, chunk, chunkIndex, sentenceIndex, samples, sentenceEnd } = data;
+  const { requestId, chunk, chunkIndex, batchStart, batchEnd, samples, batchComplete } = data;
   const session = streamingSessions.get(requestId);
   
   if (!session) {
@@ -168,15 +168,16 @@ function handleAudioChunk(data) {
     return;
   }
   
-  // Forward chunk to content script
+  // Forward chunk to content script with batch information
   chrome.tabs.sendMessage(session.tabId, {
     action: 'audioChunk',
     requestId: requestId,
     chunk: chunk,
     chunkIndex: chunkIndex,
-    sentenceIndex: sentenceIndex,
+    batchStart: batchStart,
+    batchEnd: batchEnd,
     samples: samples,
-    sentenceEnd: sentenceEnd
+    batchComplete: batchComplete
   }).catch(error => {
     console.error('Failed to send audio chunk to tab:', error);
   });
@@ -184,12 +185,13 @@ function handleAudioChunk(data) {
   // Track chunk for session
   session.chunks.push({
     index: chunkIndex,
-    sentenceIndex: sentenceIndex,
+    batchStart: batchStart,
+    batchEnd: batchEnd,
     samples: samples,
     receivedAt: Date.now()
   });
   
-  console.log(`Audio chunk ${chunkIndex} received for request ${requestId}`);
+  console.log(`Audio chunk ${chunkIndex} received for request ${requestId} (batch: ${batchStart}-${batchEnd})`);
 }
 
 // Handle stream end message

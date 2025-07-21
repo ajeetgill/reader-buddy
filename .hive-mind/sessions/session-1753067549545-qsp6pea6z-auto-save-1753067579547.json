@@ -1,0 +1,81 @@
+{
+  "sessionId": "session-1753067549545-qsp6pea6z",
+  "checkpointId": "checkpoint-1753067579548-pehearhxb",
+  "checkpointName": "auto-save-1753067579547",
+  "timestamp": "2025-07-21T03:12:59.548Z",
+  "data": {
+    "timestamp": "2025-07-21T03:12:59.547Z",
+    "changeCount": 5,
+    "changesByType": {
+      "swarm_created": [
+        {
+          "type": "swarm_created",
+          "data": {
+            "swarmId": "swarm-1753067549544-r2u69qixs",
+            "swarmName": "hive-1753067549533",
+            "objective": "Integrate sentence boundary detection (sbd) into Reader Buddy Chrome extension to improve audio chunking quality. Current state: Extension splits text naively, causing unnatural breaks mid-sentence and poor audio transitions.\n\nIMPLEMENTATION REQUIREMENTS:\n\n1. INSTALL AND INTEGRATE SBD:\n   - Add 'sbd' npm package to backend (only 5KB, handles abbreviations, URLs, edge cases)\n   - Replace current text splitting logic in backend/server_ws.py or server.py\n   - Use sbd to intelligently detect sentence boundaries before TTS processing\n\n2. SMART CHUNKING STRATEGY:\n   - Process 2-3 complete sentences per audio chunk (not arbitrary character counts)\n   - Never split in middle of sentence\n   - Group short sentences together (under 10 words) to avoid choppy audio\n   - Keep questions and their context together\n   - Respect paragraph boundaries as natural pause points\n\n3. HANDLE EDGE CASES:\n   - Abbreviations (Dr., Mr., etc.) shouldn't trigger false splits\n   - URLs and email addresses stay intact\n   - Numbers and decimals handled correctly (e.g., .50, 1.5 million)\n   - Dialogue and quotes preserved as units\n   - Lists and bullet points treated appropriately\n\n4. BACKEND MODIFICATIONS:\n   - Update text processing pipeline to use sbd.sentences() before chunking\n   - Implement logic to group sentences based on cumulative word count\n   - Add configurable min/max chunk sizes (e.g., min 20 words, max 100 words)\n   - Ensure chunks end at sentence boundaries for natural pauses\n\n5. MAINTAIN AUDIO QUALITY:\n   - Each chunk starts/ends at natural speech boundaries\n   - Preserve punctuation for proper TTS prosody\n   - Add slight pause buffer between chunks if needed\n   - Log chunk boundaries for debugging\n\nUse Python wrapper for sbd if needed, or implement JavaScript version and call from Python. Test with complex texts including dialogue, technical content, and lists. The goal is seamless, natural-sounding audio without abrupt cuts mid-thought.",
+            "workerCount": 8
+          },
+          "timestamp": "2025-07-21T03:12:29.545Z"
+        }
+      ],
+      "agent_activity": [
+        {
+          "type": "agent_activity",
+          "data": {
+            "agentId": "worker-swarm-1753067549544-r2u69qixs-0",
+            "activity": "spawned",
+            "data": {
+              "type": "researcher",
+              "name": "Researcher Worker 1"
+            }
+          },
+          "timestamp": "2025-07-21T03:12:29.546Z"
+        },
+        {
+          "type": "agent_activity",
+          "data": {
+            "agentId": "worker-swarm-1753067549544-r2u69qixs-1",
+            "activity": "spawned",
+            "data": {
+              "type": "coder",
+              "name": "Coder Worker 2"
+            }
+          },
+          "timestamp": "2025-07-21T03:12:29.546Z"
+        },
+        {
+          "type": "agent_activity",
+          "data": {
+            "agentId": "worker-swarm-1753067549544-r2u69qixs-2",
+            "activity": "spawned",
+            "data": {
+              "type": "analyst",
+              "name": "Analyst Worker 3"
+            }
+          },
+          "timestamp": "2025-07-21T03:12:29.546Z"
+        },
+        {
+          "type": "agent_activity",
+          "data": {
+            "agentId": "worker-swarm-1753067549544-r2u69qixs-3",
+            "activity": "spawned",
+            "data": {
+              "type": "tester",
+              "name": "Tester Worker 4"
+            }
+          },
+          "timestamp": "2025-07-21T03:12:29.546Z"
+        }
+      ]
+    },
+    "statistics": {
+      "tasksProcessed": 0,
+      "tasksCompleted": 0,
+      "memoryUpdates": 0,
+      "agentActivities": 4,
+      "consensusDecisions": 0
+    }
+  }
+}

@@ -29,6 +29,15 @@ CORS(app, resources={
 # TTS pipeline instance
 tts_pipeline = None
 
+# Batch size configuration
+# Adjust these values to control audio cohesion vs initial latency trade-off
+BATCH_CONFIG = {
+    'initial_base': 7,      # Base sentences for first batch
+    'initial_max': 10,      # Max sentences for first batch at high speed
+    'regular_base': 12,     # Base sentences for subsequent batches  
+    'regular_max': 18       # Max sentences at high speed
+}
+
 def get_tts_pipeline():
     """Get or create the TTS pipeline"""
     global tts_pipeline
@@ -105,28 +114,61 @@ async def handle_tts_streaming(websocket, message):
                 'totalSentences': len(split_into_sentences(text))
             }))
             
-            # Sentence-based streaming for better prosody
+            # Multi-sentence streaming for better prosody and natural flow
             sentences = split_into_sentences(text)
             chunk_index = 0
             total_samples = 0
+            sentence_idx = 0
             
-            for sentence_idx, sentence in enumerate(sentences):
-                if not sentence:
+            # Calculate batch sizes based on playback speed
+            # Faster playback = larger batches to stay ahead
+            # Extra large batch sizes provide:
+            # - Maximum context for the TTS model = most natural prosody
+            # - Seamless transitions between sentences
+            # - Natural speech rhythm and intonation across paragraphs
+            # - Eliminates "robotic" feeling from isolated sentences
+            # - Better handling of complex sentence structures and dialogue
+            initial_batch_size = BATCH_CONFIG['initial_base'] if speed <= 1.0 else min(
+                BATCH_CONFIG['initial_max'], 
+                int(BATCH_CONFIG['initial_base'] * speed)
+            )
+            regular_batch_size = BATCH_CONFIG['regular_base'] if speed <= 1.0 else min(
+                BATCH_CONFIG['regular_max'], 
+                int(BATCH_CONFIG['regular_base'] * speed)
+            )
+            
+            logger.info(f"Batch sizes - Initial: {initial_batch_size}, Regular: {regular_batch_size}")
+            
+            while sentence_idx < len(sentences):
+                # Determine batch size (smaller for first batch for quicker start)
+                batch_size = initial_batch_size if sentence_idx == 0 else regular_batch_size
+                
+                # Get batch of sentences
+                batch_end = min(sentence_idx + batch_size, len(sentences))
+                sentence_batch = sentences[sentence_idx:batch_end]
+                
+                # Join sentences with proper spacing for natural flow
+                batch_text = ' '.join(sentence_batch)
+                
+                if not batch_text.strip():
+                    sentence_idx = batch_end
                     continue
-                    
-                # Generate audio for this sentence
-                sentence_samples = []
+                
+                logger.info(f"Processing batch: sentences {sentence_idx}-{batch_end-1} ({len(sentence_batch)} sentences)")
+                
+                # Generate audio for this batch
+                batch_samples = []
                 
                 try:
-                    for result in pipeline(sentence, voice=voice, speed=speed):
+                    for result in pipeline(batch_text, voice=voice, speed=speed):
                         if result.output and result.output.audio is not None:
                             audio_chunk = result.output.audio.cpu().numpy()
-                            sentence_samples.append(audio_chunk)
+                            batch_samples.append(audio_chunk)
                             
-                            # For very long sentences, we can still stream chunks
-                            if len(sentence_samples) >= 3:  # Every 3 chunks
-                                combined_chunk = np.concatenate(sentence_samples)
-                                sentence_samples = []
+                            # Stream chunks as they're generated for long batches
+                            if len(batch_samples) >= 5:  # Every 5 chunks
+                                combined_chunk = np.concatenate(batch_samples)
+                                batch_samples = []
                                 
                                 # Convert to PCM16
                                 audio_int16 = (combined_chunk * 32767).astype(np.int16)
@@ -138,16 +180,17 @@ async def handle_tts_streaming(websocket, message):
                                     'requestId': request_id,
                                     'chunk': base64.b64encode(audio_bytes).decode('utf-8'),
                                     'chunkIndex': chunk_index,
-                                    'sentenceIndex': sentence_idx,
+                                    'batchStart': sentence_idx,
+                                    'batchEnd': batch_end - 1,
                                     'samples': len(audio_int16)
                                 }))
                                 
                                 chunk_index += 1
                                 total_samples += len(audio_int16)
                     
-                    # Send remaining samples for this sentence
-                    if sentence_samples:
-                        combined_chunk = np.concatenate(sentence_samples)
+                    # Send remaining samples for this batch
+                    if batch_samples:
+                        combined_chunk = np.concatenate(batch_samples)
                         audio_int16 = (combined_chunk * 32767).astype(np.int16)
                         audio_bytes = audio_int16.tobytes()
                         
@@ -156,18 +199,20 @@ async def handle_tts_streaming(websocket, message):
                             'requestId': request_id,
                             'chunk': base64.b64encode(audio_bytes).decode('utf-8'),
                             'chunkIndex': chunk_index,
-                            'sentenceIndex': sentence_idx,
+                            'batchStart': sentence_idx,
+                            'batchEnd': batch_end - 1,
                             'samples': len(audio_int16),
-                            'sentenceEnd': True
+                            'batchComplete': True
                         }))
                         
                         chunk_index += 1
                         total_samples += len(audio_int16)
                         
                 except Exception as e:
-                    logger.error(f"Error processing sentence {sentence_idx}: {str(e)}")
-                    # Continue with next sentence
-                    continue
+                    logger.error(f"Error processing batch {sentence_idx}-{batch_end-1}: {str(e)}")
+                    # Continue with next batch
+                
+                sentence_idx = batch_end
             
             # Send stream end message
             await websocket.send(json.dumps({

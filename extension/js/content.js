@@ -19,13 +19,16 @@ let isMinimized = false;
 
 // New highlighting and synchronization system
 let textHighlighter = null;
+let sentenceHighlighter = null;
 let audioSyncManager = null;
+let sentenceAudioSync = null;
 let paragraphDetector = null;
 let visualFeedbackManager = null;
 let streamingPlayer = null;
-let isHighlightingEnabled = false;
+let isHighlightingEnabled = true; // Enable by default
 let currentPlayingContainer = null;
 let isStreamingMode = false;
+let progressOverlay = null;
 
 // Performance monitoring
 let performanceStats = {
@@ -566,8 +569,16 @@ function cleanupHighlighting() {
     textHighlighter.cleanup();
   }
   
+  if (sentenceHighlighter) {
+    sentenceHighlighter.cleanup();
+  }
+  
   if (audioSyncManager) {
     audioSyncManager.cleanup();
+  }
+  
+  if (sentenceAudioSync) {
+    sentenceAudioSync.reset();
   }
   
   if (currentPlayingContainer) {
@@ -575,7 +586,10 @@ function cleanupHighlighting() {
     currentPlayingContainer = null;
   }
   
-  isHighlightingEnabled = false;
+  // Remove progress overlay
+  removeProgressOverlay();
+  
+  isHighlightingEnabled = true; // Keep enabled for next use
 }
 
 // Clean up all extension systems (when extension is disabled/removed)
@@ -601,6 +615,10 @@ function pauseAudio() {
     // Pause synchronization
     if (audioSyncManager) {
       audioSyncManager.pause();
+    }
+    
+    if (sentenceAudioSync) {
+      sentenceAudioSync.pause();
     }
     
     console.log('[Reader Buddy] Streaming audio paused');
@@ -629,6 +647,10 @@ function resumeAudio() {
     // Resume synchronization
     if (audioSyncManager) {
       audioSyncManager.resume();
+    }
+    
+    if (sentenceAudioSync) {
+      sentenceAudioSync.resume();
     }
     
     console.log('[Reader Buddy] Streaming audio resumed');
@@ -955,6 +977,57 @@ function hideStatus() {
   }
 }
 
+// Create progress overlay for streaming
+function createProgressOverlay() {
+  if (progressOverlay) return;
+  
+  progressOverlay = document.createElement('div');
+  progressOverlay.className = 'rb-progress-overlay';
+  progressOverlay.style.opacity = '0';
+  progressOverlay.innerHTML = `
+    <span class="rb-progress-text">Sentence 1 of 1</span>
+    <div class="rb-progress-bar-mini">
+      <div class="rb-progress-fill-mini" style="width: 0%"></div>
+    </div>
+  `;
+  
+  document.body.appendChild(progressOverlay);
+  
+  // Fade in
+  setTimeout(() => {
+    progressOverlay.style.opacity = '1';
+  }, 100);
+}
+
+// Update progress overlay
+function updateProgressOverlay(current, total, percentage) {
+  if (!progressOverlay) return;
+  
+  const textElement = progressOverlay.querySelector('.rb-progress-text');
+  const fillElement = progressOverlay.querySelector('.rb-progress-fill-mini');
+  
+  if (textElement) {
+    textElement.textContent = `Sentence ${current + 1} of ${total}`;
+  }
+  
+  if (fillElement) {
+    fillElement.style.width = `${percentage}%`;
+  }
+}
+
+// Remove progress overlay
+function removeProgressOverlay() {
+  if (!progressOverlay) return;
+  
+  progressOverlay.style.opacity = '0';
+  setTimeout(() => {
+    if (progressOverlay && progressOverlay.parentNode) {
+      progressOverlay.remove();
+      progressOverlay = null;
+    }
+  }, 300);
+}
+
 // Listen for messages from background script
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'streamStart') {
@@ -989,14 +1062,50 @@ function handleStreamStart(data) {
     streamingPlayer.startStreaming(data.sampleRate || 24000);
   }
   
-  // Show streaming status
-  showStatus('Streaming audio...');
-  
-  // Show streaming indicator
-  if (visualFeedbackManager) {
-    visualFeedbackManager.showStreamingStatus();
-    visualFeedbackManager.showFloatingStatus('Starting audio stream...', 'info', 2000);
+  // Initialize sentence highlighting
+  if (isHighlightingEnabled && selectedTextCache) {
+    if (!sentenceHighlighter) {
+      sentenceHighlighter = new SentenceHighlighter();
+    }
+    
+    const container = currentPlayingContainer || null;
+    const numSentences = sentenceHighlighter.initializeHighlighting(selectedTextCache, container);
+    
+    // Initialize sentence audio sync
+    if (!sentenceAudioSync) {
+      sentenceAudioSync = new SentenceAudioSync();
+    }
+    
+    sentenceAudioSync.initialize(sentenceHighlighter, streamingPlayer);
+    sentenceAudioSync.startStreaming(data.totalSentences || numSentences);
+    
+    // Set up progress callback
+    sentenceAudioSync.onProgress((progress) => {
+      updateProgressOverlay(progress.currentSentence, progress.totalSentences, progress.percentage);
+      
+      // Update widget progress if visible
+      if (floatingWidget) {
+        const progressBar = floatingWidget.querySelector('.progress-fill');
+        if (progressBar) {
+          progressBar.style.width = `${progress.percentage}%`;
+        }
+      }
+    });
+    
+    // Set up sentence click handler
+    sentenceHighlighter.onSentenceClick((sentenceIndex) => {
+      sentenceAudioSync.jumpToSentence(sentenceIndex);
+    });
   }
+  
+  // Create progress overlay
+  createProgressOverlay();
+  updateProgressOverlay(0, data.totalSentences || 1, 0);
+  
+  // Don't show excessive notifications
+  // Only show brief status
+  showStatus('Starting...');
+  setTimeout(hideStatus, 1000);
 }
 
 // Handle audio chunk
@@ -1014,9 +1123,13 @@ function handleAudioChunk(data) {
     hideStatus();
   }
   
-  // Update buffering status
-  if (data.sentenceIndex !== undefined && data.sentenceEnd) {
+  // Handle sentence boundaries for highlighting
+  if (data.sentenceIndex !== undefined && data.sentenceEnd && sentenceAudioSync) {
     console.log(`[Reader Buddy] Sentence ${data.sentenceIndex} complete`);
+    
+    // Calculate approximate duration for this sentence
+    const currentTime = streamingPlayer.getCurrentTime();
+    sentenceAudioSync.onSentenceBoundary(data.sentenceIndex, currentTime);
   }
 }
 
@@ -1027,25 +1140,15 @@ function handleStreamEnd(data) {
   
   if (streamingPlayer) {
     streamingPlayer.endStreaming();
-    
-    // Update audio sync with actual duration
-    if (audioSyncManager && isHighlightingEnabled && data.duration) {
-      const textToRead = selectedTextCache || '';
-      if (textToRead) {
-        audioSyncManager.setWordTimings(null, textToRead, data.duration);
-      }
-    }
   }
   
-  // Hide streaming indicator
-  if (visualFeedbackManager) {
-    visualFeedbackManager.hideStreamingStatus();
-    visualFeedbackManager.showFloatingStatus(
-      `Audio ready (${data.duration.toFixed(1)}s)`, 
-      'success', 
-      2000
-    );
-  }
+  // Hide progress overlay when done
+  setTimeout(() => {
+    removeProgressOverlay();
+  }, 2000);
+  
+  // Don't show completion toast - let the audio speak for itself
+  console.log(`[Reader Buddy] Audio duration: ${data.duration.toFixed(1)}s`);
 }
 
 // Update progress for streaming audio

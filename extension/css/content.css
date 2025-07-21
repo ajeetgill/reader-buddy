@@ -712,6 +712,114 @@
   box-shadow: 0 2px 5px rgba(0,0,0,0.2);
 }
 
+/* Sentence-level highlighting */
+.rb-sentence {
+  cursor: pointer;
+  transition: all 0.3s ease;
+  padding: 2px 0;
+  border-radius: 4px;
+  position: relative;
+}
+
+.rb-sentence-current {
+  background-color: #ffeb3b !important;
+  color: #333 !important;
+  font-weight: 600;
+  padding: 4px 6px !important;
+  box-shadow: 0 2px 8px rgba(255, 235, 59, 0.4);
+  animation: rb-sentence-pulse 1s ease-in-out;
+}
+
+.rb-sentence-previous {
+  background-color: rgba(158, 158, 158, 0.15) !important;
+  color: #666 !important;
+  opacity: 0.8;
+}
+
+.rb-sentence-upcoming {
+  opacity: 0.9;
+}
+
+.rb-sentence-hover {
+  background-color: rgba(33, 150, 243, 0.1) !important;
+  box-shadow: 0 1px 4px rgba(33, 150, 243, 0.2);
+}
+
+@keyframes rb-sentence-pulse {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 2px 8px rgba(255, 235, 59, 0.4);
+  }
+  50% {
+    transform: scale(1.02);
+    box-shadow: 0 4px 12px rgba(255, 235, 59, 0.6);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 2px 8px rgba(255, 235, 59, 0.4);
+  }
+}
+
+/* Simple progress overlay */
+.rb-progress-overlay {
+  position: fixed;
+  top: 60px;
+  right: 20px;
+  background: rgba(0, 0, 0, 0.8);
+  color: white;
+  padding: 12px 20px;
+  border-radius: 24px;
+  font-size: 14px;
+  z-index: 2147483645;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  transition: opacity 0.3s ease;
+}
+
+.rb-progress-bar-mini {
+  width: 120px;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.3);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.rb-progress-fill-mini {
+  height: 100%;
+  background: #4CAF50;
+  border-radius: 2px;
+  transition: width 0.3s ease;
+}
+
+/* Reduce notification noise */
+.rb-streaming-status {
+  display: none; /* Hide streaming status by default */
+}
+
+.rb-floating-status {
+  /* Make floating status less intrusive */
+  font-size: 13px;
+  padding: 8px 16px;
+  opacity: 0.9;
+}
+
+/* Dark theme sentence highlighting */
+[data-theme="dark"] .rb-sentence-current {
+  background-color: #ffc107 !important;
+  color: #000 !important;
+  box-shadow: 0 2px 8px rgba(255, 193, 7, 0.4);
+}
+
+[data-theme="dark"] .rb-sentence-previous {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  color: #999 !important;
+}
+
+[data-theme="dark"] .rb-sentence-hover {
+  background-color: rgba(33, 150, 243, 0.15) !important;
+}
+
 /* Accessibility */
 .reader-buddy-widget:focus-within {
   box-shadow: 0 0 0 3px rgba(76, 175, 80, 0.3);

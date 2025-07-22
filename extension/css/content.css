@@ -1000,6 +1000,103 @@ input[type="range"]:focus {
   outline-offset: 2px;
 }
 
+/* Checkbox controls */
+.checkbox-group {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  min-width: unset;
+  width: 100%;
+}
+
+.checkbox-label input[type="checkbox"] {
+  display: none;
+}
+
+.checkbox-custom {
+  width: 18px;
+  height: 18px;
+  border: 2px solid #d1d5db;
+  border-radius: 4px;
+  background: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+}
+
+.checkbox-label input[type="checkbox"]:checked + .checkbox-custom {
+  background: #4CAF50;
+  border-color: #4CAF50;
+}
+
+.checkbox-label input[type="checkbox"]:checked + .checkbox-custom::after {
+  content: '✓';
+  color: white;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.checkbox-text {
+  font-size: 13px;
+  font-weight: 500;
+  color: #374151;
+}
+
+.checkbox-hint {
+  font-size: 11px;
+  color: #6b7280;
+  margin-top: 2px;
+  line-height: 1.3;
+}
+
+/* Dark theme checkbox */
+.reader-buddy-widget[data-theme="dark"] .checkbox-custom {
+  background: #3a3a3a;
+  border-color: #555;
+}
+
+.reader-buddy-widget[data-theme="dark"] .checkbox-text {
+  color: #f0f0f0;
+}
+
+.reader-buddy-widget[data-theme="dark"] .checkbox-hint {
+  color: #a0a0a0;
+}
+
+.reader-buddy-widget[data-theme="dark"] .checkbox-label input[type="checkbox"]:checked + .checkbox-custom {
+  background: #4CAF50;
+  border-color: #4CAF50;
+}
+
+/* Hover effects */
+.checkbox-label:hover .checkbox-custom {
+  border-color: #4CAF50;
+  transform: scale(1.05);
+}
+
+.checkbox-label:hover .checkbox-text {
+  color: #4CAF50;
+}
+
+.reader-buddy-widget[data-theme="dark"] .checkbox-label:hover .checkbox-text {
+  color: #4CAF50;
+}
+
+/* Focus styles for accessibility */
+.checkbox-label:focus-within .checkbox-custom {
+  outline: 2px solid #4CAF50;
+  outline-offset: 2px;
+}
+
 /* Responsive adjustments */
 @media (max-width: 400px) {
   .reader-buddy-widget {

@@ -26,6 +26,10 @@ class StreamingAudioPlayer {
     // Gain node for volume control
     this.gainNode = null;
     
+    // Audio crossfading system
+    this.audioTransitioner = null;
+    this.crossfadingEnabled = true;
+    
     // Progress tracking
     this.progressInterval = null;
     this.totalSamples = 0;
@@ -45,7 +49,10 @@ class StreamingAudioPlayer {
       this.gainNode.connect(this.audioContext.destination);
       this.gainNode.gain.value = this.currentVolume;
       
-      console.log('[StreamingAudioPlayer] Audio context initialized');
+      // Initialize audio crossfading system
+      this.audioTransitioner = new AudioTransitioner(this.audioContext, this.gainNode);
+      
+      console.log('[StreamingAudioPlayer] Audio context and crossfading system initialized');
     } catch (error) {
       console.error('[StreamingAudioPlayer] Failed to initialize audio context:', error);
       if (this.onErrorCallback) {
@@ -132,40 +139,65 @@ class StreamingAudioPlayer {
     }
   }
 
-  // Schedule a chunk for playback
+  // Schedule a chunk for playback with crossfading support
   scheduleChunk(chunkInfo) {
     if (!this.audioContext || this.isPaused) return;
-    
-    const source = this.audioContext.createBufferSource();
-    source.buffer = chunkInfo.buffer;
-    source.playbackRate.value = this.currentSpeed;
-    source.connect(this.gainNode);
     
     // Calculate when to start this chunk
     const currentTime = this.audioContext.currentTime;
     const startTime = Math.max(currentTime + 0.1, this.nextChunkTime); // Small buffer
     
-    // Schedule playback
-    source.start(startTime);
+    let sourceInfo;
     
-    // Update next chunk time
-    const adjustedDuration = chunkInfo.duration / this.currentSpeed;
-    this.nextChunkTime = startTime + adjustedDuration;
-    this.totalScheduledDuration += adjustedDuration;
+    if (this.crossfadingEnabled && this.audioTransitioner) {
+      // Use advanced crossfading with WSOLA timing adjustment
+      const previousBuffer = this.chunks.length > 1 ? this.chunks[this.chunks.length - 2].buffer : null;
+      
+      sourceInfo = this.audioTransitioner.scheduleChunkWithWSLOA(
+        chunkInfo.buffer,
+        previousBuffer,
+        startTime,
+        this.currentSpeed
+      );
+      
+      // Update next chunk time based on crossfade timing
+      const adjustedDuration = chunkInfo.duration / this.currentSpeed;
+      this.nextChunkTime = sourceInfo.startTime + adjustedDuration;
+      
+      // Add StreamingAudioPlayer-specific properties
+      sourceInfo.chunkIndex = chunkInfo.index;
+      sourceInfo.originalDuration = adjustedDuration;
+      
+    } else {
+      // Fallback to original scheduling method
+      const source = this.audioContext.createBufferSource();
+      source.buffer = chunkInfo.buffer;
+      source.playbackRate.value = this.currentSpeed;
+      source.connect(this.gainNode);
+      
+      // Schedule playback
+      source.start(startTime);
+      
+      // Update next chunk time
+      const adjustedDuration = chunkInfo.duration / this.currentSpeed;
+      this.nextChunkTime = startTime + adjustedDuration;
+      
+      // Store reference
+      sourceInfo = {
+        source: source,
+        startTime: startTime,
+        duration: adjustedDuration,
+        chunkIndex: chunkInfo.index,
+        crossfaded: false
+      };
+    }
     
-    // Store reference
-    const sourceInfo = {
-      source: source,
-      startTime: startTime,
-      duration: adjustedDuration,
-      chunkIndex: chunkInfo.index
-    };
-    
+    this.totalScheduledDuration += sourceInfo.duration;
     this.scheduledSources.push(sourceInfo);
     
     // Clean up finished sources
-    source.onended = () => {
-      const index = this.scheduledSources.findIndex(s => s.source === source);
+    sourceInfo.source.onended = () => {
+      const index = this.scheduledSources.findIndex(s => s.source === sourceInfo.source);
       if (index !== -1) {
         this.scheduledSources.splice(index, 1);
       }
@@ -463,6 +495,12 @@ class StreamingAudioPlayer {
   // Clean up resources
   cleanup() {
     this.stop();
+    
+    // Stop all crossfading transitions
+    if (this.audioTransitioner) {
+      this.audioTransitioner.stopAll();
+    }
+    
     this.chunks = [];
     this.scheduledSources = [];
     this.nextChunkTime = 0;
@@ -472,9 +510,30 @@ class StreamingAudioPlayer {
     this.totalScheduledDuration = 0;
   }
 
+  // Set crossfade duration (10ms to 500ms)
+  setCrossfadeDuration(durationMs) {
+    if (this.audioTransitioner) {
+      this.audioTransitioner.setCrossfadeDuration(durationMs);
+    }
+  }
+  
+  // Enable or disable crossfading
+  setCrossfadingEnabled(enabled) {
+    this.crossfadingEnabled = enabled;
+    console.log(`[StreamingAudioPlayer] Crossfading ${enabled ? 'enabled' : 'disabled'}`);
+  }
+  
+  // Get crossfading state
+  getCrossfadingState() {
+    if (this.audioTransitioner) {
+      return this.audioTransitioner.getState();
+    }
+    return null;
+  }
+
   // Get player state
   getState() {
-    return {
+    const baseState = {
       isPlaying: this.isPlaying,
       isPaused: this.isPaused,
       isStreaming: this.isStreaming,
@@ -483,8 +542,16 @@ class StreamingAudioPlayer {
       volume: this.currentVolume,
       playbackRate: this.currentSpeed,
       bufferedChunks: this.chunks.length,
-      bufferedDuration: this.bufferedDuration
+      bufferedDuration: this.bufferedDuration,
+      crossfadingEnabled: this.crossfadingEnabled
     };
+    
+    // Add crossfading state if available
+    if (this.audioTransitioner) {
+      baseState.crossfading = this.audioTransitioner.getState();
+    }
+    
+    return baseState;
   }
 }
 

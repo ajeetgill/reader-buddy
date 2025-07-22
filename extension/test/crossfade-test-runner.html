@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reader Buddy Crossfade Test Runner</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 30px;
+            border-radius: 10px;
+            margin-bottom: 30px;
+            text-align: center;
+        }
+        
+        .test-controls {
+            background: white;
+            padding: 25px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        
+        .test-config {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        
+        .config-item {
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .config-item label {
+            font-weight: 600;
+            margin-bottom: 5px;
+            color: #333;
+        }
+        
+        .config-item input, .config-item select {
+            padding: 8px;
+            border: 2px solid #e1e5e9;
+            border-radius: 6px;
+            font-size: 14px;
+        }
+        
+        .config-item input:focus, .config-item select:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        
+        .button-group {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        
+        .btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 6px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+        
+        .btn-primary {
+            background: #667eea;
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background: #5a67d8;
+            transform: translateY(-2px);
+        }
+        
+        .btn-secondary {
+            background: #e2e8f0;
+            color: #4a5568;
+        }
+        
+        .btn-secondary:hover {
+            background: #cbd5e0;
+        }
+        
+        .btn-danger {
+            background: #e53e3e;
+            color: white;
+        }
+        
+        .btn-danger:hover {
+            background: #c53030;
+        }
+        
+        .test-results {
+            background: white;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        
+        .results-header {
+            background: #2d3748;
+            color: white;
+            padding: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .results-content {
+            padding: 20px;
+        }
+        
+        .test-item {
+            border: 2px solid #e2e8f0;
+            border-radius: 8px;
+            margin-bottom: 15px;
+            overflow: hidden;
+            transition: all 0.3s ease;
+        }
+        
+        .test-item.passed {
+            border-color: #48bb78;
+        }
+        
+        .test-item.failed {
+            border-color: #e53e3e;
+        }
+        
+        .test-header {
+            padding: 15px;
+            background: #f7fafc;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            cursor: pointer;
+        }
+        
+        .test-item.passed .test-header {
+            background: #f0fff4;
+        }
+        
+        .test-item.failed .test-header {
+            background: #fed7d7;
+        }
+        
+        .test-status {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 600;
+        }
+        
+        .status-icon {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+        }
+        
+        .status-pass {
+            background: #48bb78;
+        }
+        
+        .status-fail {
+            background: #e53e3e;
+        }
+        
+        .status-running {
+            background: #ed8936;
+            animation: pulse 1.5s infinite;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        .test-details {
+            padding: 15px;
+            border-top: 1px solid #e2e8f0;
+            display: none;
+            background: #fafafa;
+        }
+        
+        .test-details.visible {
+            display: block;
+        }
+        
+        .metric-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-top: 15px;
+        }
+        
+        .metric-item {
+            background: white;
+            padding: 12px;
+            border-radius: 6px;
+            border-left: 4px solid #667eea;
+        }
+        
+        .metric-label {
+            font-size: 12px;
+            color: #666;
+            text-transform: uppercase;
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+        
+        .metric-value {
+            font-size: 18px;
+            font-weight: 700;
+            color: #2d3748;
+        }
+        
+        .progress-bar {
+            width: 100%;
+            height: 6px;
+            background: #e2e8f0;
+            border-radius: 3px;
+            overflow: hidden;
+            margin: 10px 0;
+        }
+        
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #667eea, #764ba2);
+            transition: width 0.3s ease;
+        }
+        
+        .log-output {
+            background: #1a202c;
+            color: #e2e8f0;
+            padding: 15px;
+            border-radius: 6px;
+            font-family: 'Monaco', 'Consolas', monospace;
+            font-size: 12px;
+            max-height: 300px;
+            overflow-y: auto;
+            margin-top: 15px;
+        }
+        
+        .recommendations {
+            background: #ebf8ff;
+            border: 1px solid #bee3f8;
+            border-radius: 8px;
+            padding: 15px;
+            margin-top: 20px;
+        }
+        
+        .recommendation-item {
+            padding: 8px 0;
+            border-bottom: 1px solid #bee3f8;
+        }
+        
+        .recommendation-item:last-child {
+            border-bottom: none;
+        }
+        
+        .recommendation-type {
+            font-size: 12px;
+            font-weight: 600;
+            text-transform: uppercase;
+            margin-bottom: 4px;
+        }
+        
+        .type-error { color: #e53e3e; }
+        .type-performance { color: #ed8936; }
+        .type-success { color: #48bb78; }
+        
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🎵 Reader Buddy Crossfade Test Runner</h1>
+        <p>Comprehensive testing suite for Web Audio API crossfading implementation</p>
+    </div>
+    
+    <div class="test-controls">
+        <h3>Test Configuration</h3>
+        <div class="test-config">
+            <div class="config-item">
+                <label for="crossfadeDuration">Crossfade Duration (ms)</label>
+                <input type="number" id="crossfadeDuration" value="100" min="10" max="500">
+            </div>
+            <div class="config-item">
+                <label for="testMode">Test Mode</label>
+                <select id="testMode">
+                    <option value="complete">Complete Suite</option>
+                    <option value="mathematics">Mathematics Only</option>
+                    <option value="scenarios">Scenarios Only</option>
+                    <option value="performance">Performance Only</option>
+                </select>
+            </div>
+            <div class="config-item">
+                <label for="iterations">Test Iterations</label>
+                <input type="number" id="iterations" value="1" min="1" max="10">
+            </div>
+            <div class="config-item">
+                <label for="performanceThreshold">Performance Threshold (ms)</label>
+                <input type="number" id="performanceThreshold" value="50" min="10" max="200">
+            </div>
+        </div>
+        
+        <div class="button-group">
+            <button class="btn btn-primary" id="runTests">Run Tests</button>
+            <button class="btn btn-secondary" id="stopTests" disabled>Stop Tests</button>
+            <button class="btn btn-secondary" id="clearResults">Clear Results</button>
+            <button class="btn btn-secondary" id="exportResults">Export Results</button>
+        </div>
+        
+        <div class="progress-bar hidden" id="progressBar">
+            <div class="progress-fill" id="progressFill"></div>
+        </div>
+    </div>
+    
+    <div class="test-results" id="testResults">
+        <div class="results-header">
+            <h3>Test Results</h3>
+            <div id="overallStatus">Ready to run tests</div>
+        </div>
+        <div class="results-content" id="resultsContent">
+            <p>Configure your test parameters above and click "Run Tests" to begin comprehensive crossfading validation.</p>
+        </div>
+    </div>
+    
+    <!-- Load required scripts -->
+    <script src="../js/audio-transitioner.js"></script>
+    <script src="../js/crossfade-test-framework.js"></script>
+    
+    <script>
+        class TestRunner {
+            constructor() {
+                this.testFramework = null;
+                this.isRunning = false;
+                this.currentResults = null;
+                this.testLog = [];
+                
+                this.initializeUI();
+                this.bindEvents();
+            }
+            
+            initializeUI() {
+                // Initialize UI elements
+                this.runButton = document.getElementById('runTests');
+                this.stopButton = document.getElementById('stopTests');
+                this.clearButton = document.getElementById('clearResults');
+                this.exportButton = document.getElementById('exportResults');
+                this.progressBar = document.getElementById('progressBar');
+                this.progressFill = document.getElementById('progressFill');
+                this.overallStatus = document.getElementById('overallStatus');
+                this.resultsContent = document.getElementById('resultsContent');
+            }
+            
+            bindEvents() {
+                this.runButton.addEventListener('click', () => this.runTests());
+                this.stopButton.addEventListener('click', () => this.stopTests());
+                this.clearButton.addEventListener('click', () => this.clearResults());
+                this.exportButton.addEventListener('click', () => this.exportResults());
+            }
+            
+            async runTests() {
+                if (this.isRunning) return;
+                
+                try {
+                    this.isRunning = true;
+                    this.updateButtonStates();
+                    this.showProgress();
+                    
+                    // Initialize test framework
+                    this.logMessage('Initializing crossfade test framework...');
+                    this.testFramework = new CrossfadeTestFramework();
+                    
+                    // Apply test configuration
+                    this.applyTestConfiguration();
+                    
+                    // Run tests based on selected mode
+                    const testMode = document.getElementById('testMode').value;
+                    const iterations = parseInt(document.getElementById('iterations').value);
+                    
+                    this.logMessage(`Running tests in ${testMode} mode with ${iterations} iteration(s)`);
+                    
+                    let results = [];
+                    
+                    for (let i = 0; i < iterations; i++) {
+                        this.updateProgress((i / iterations) * 100);
+                        
+                        if (testMode === 'complete') {
+                            const result = await this.testFramework.runCompleteTestSuite();
+                            results.push(result);
+                        } else {
+                            const result = await this.runSpecificTest(testMode);
+                            results.push(result);
+                        }
+                        
+                        if (!this.isRunning) break; // Check for stop
+                    }
+                    
+                    this.updateProgress(100);
+                    this.currentResults = results;
+                    this.displayResults(results);
+                    
+                    this.logMessage('Test execution completed successfully');
+                    
+                } catch (error) {
+                    this.logMessage(`Test execution failed: ${error.message}`, 'error');
+                    console.error('Test execution error:', error);
+                } finally {
+                    this.isRunning = false;
+                    this.updateButtonStates();
+                    this.hideProgress();
+                }
+            }
+            
+            async runSpecificTest(testMode) {
+                switch (testMode) {
+                    case 'mathematics':
+                        return await this.testFramework.testEqualPowerMathematics();
+                    case 'scenarios':
+                        return await this.testFramework.testAudioChunkScenarios();
+                    case 'performance':
+                        return await this.testFramework.testPerformanceBenchmark();
+                    default:
+                        throw new Error(`Unknown test mode: ${testMode}`);
+                }
+            }
+            
+            applyTestConfiguration() {
+                const crossfadeDuration = parseInt(document.getElementById('crossfadeDuration').value);
+                const performanceThreshold = parseInt(document.getElementById('performanceThreshold').value);
+                
+                // Update test framework configuration
+                this.testFramework.testConfig.crossfadeDurationMs = crossfadeDuration;
+                this.testFramework.testConfig.performanceThresholds.maxLatencyMs = performanceThreshold;
+                
+                this.logMessage(`Configuration: Crossfade=${crossfadeDuration}ms, Performance threshold=${performanceThreshold}ms`);
+            }
+            
+            stopTests() {
+                this.isRunning = false;
+                this.logMessage('Test execution stopped by user');
+            }
+            
+            clearResults() {
+                this.currentResults = null;
+                this.testLog = [];
+                this.resultsContent.innerHTML = '<p>Results cleared. Configure test parameters and run tests.</p>';
+                this.overallStatus.textContent = 'Ready to run tests';
+            }
+            
+            displayResults(results) {
+                const latestResult = results[results.length - 1];
+                
+                // Update overall status
+                const overallPassed = latestResult.overallPassed;
+                this.overallStatus.innerHTML = `
+                    <span class="status-icon ${overallPassed ? 'status-pass' : 'status-fail'}"></span>
+                    ${overallPassed ? 'ALL TESTS PASSED' : 'SOME TESTS FAILED'}
+                `;
+                
+                // Generate detailed results HTML
+                let html = this.generateResultsHTML(latestResult);
+                
+                // Add iteration summary if multiple iterations
+                if (results.length > 1) {
+                    html = this.generateIterationSummary(results) + html;
+                }
+                
+                this.resultsContent.innerHTML = html;
+                
+                // Bind toggle events for test details
+                this.bindToggleEvents();
+            }
+            
+            generateResultsHTML(result) {
+                let html = `
+                    <div class="metric-grid">
+                        <div class="metric-item">
+                            <div class="metric-label">Total Tests</div>
+                            <div class="metric-value">${result.summary.totalTests}</div>
+                        </div>
+                        <div class="metric-item">
+                            <div class="metric-label">Pass Rate</div>
+                            <div class="metric-value">${result.summary.passRate}</div>
+                        </div>
+                        <div class="metric-item">
+                            <div class="metric-label">Execution Time</div>
+                            <div class="metric-value">${result.summary.totalTimeMs.toFixed(1)}ms</div>
+                        </div>
+                        <div class="metric-item">
+                            <div class="metric-label">Status</div>
+                            <div class="metric-value">${result.overallPassed ? 'PASS' : 'FAIL'}</div>
+                        </div>
+                    </div>
+                `;
+                
+                // Individual test results
+                html += '<h4>Individual Test Results</h4>';
+                
+                result.testResults.forEach((test, index) => {
+                    const statusClass = test.passed ? 'passed' : 'failed';
+                    const statusIcon = test.passed ? 'status-pass' : 'status-fail';
+                    
+                    html += `
+                        <div class="test-item ${statusClass}">
+                            <div class="test-header" onclick="toggleTestDetails(${index})">
+                                <div>
+                                    <strong>${test.testName}</strong>
+                                    ${test.scenarios ? `<span style="color: #666;"> (${test.scenarios.length} scenarios)</span>` : ''}
+                                </div>
+                                <div class="test-status">
+                                    <span class="status-icon ${statusIcon}"></span>
+                                    ${test.passed ? 'PASS' : 'FAIL'}
+                                </div>
+                            </div>
+                            <div class="test-details" id="testDetails${index}">
+                                ${this.generateTestDetailsHTML(test)}
+                            </div>
+                        </div>
+                    `;
+                });
+                
+                // Recommendations
+                if (result.recommendations && result.recommendations.length > 0) {
+                    html += '<div class="recommendations">';
+                    html += '<h4>Recommendations</h4>';
+                    
+                    result.recommendations.forEach(rec => {
+                        html += `
+                            <div class="recommendation-item">
+                                <div class="recommendation-type type-${rec.type}">${rec.type.toUpperCase()}</div>
+                                <div>${rec.message}</div>
+                                ${rec.value ? `<div><strong>${rec.value}</strong></div>` : ''}
+                            </div>
+                        `;
+                    });
+                    
+                    html += '</div>';
+                }
+                
+                // Test log
+                if (this.testLog.length > 0) {
+                    html += '<h4>Test Log</h4>';
+                    html += '<div class="log-output">';
+                    this.testLog.forEach(log => {
+                        html += `<div>${log}</div>`;
+                    });
+                    html += '</div>';
+                }
+                
+                return html;
+            }
+            
+            generateTestDetailsHTML(test) {
+                let html = '';
+                
+                if (test.details) {
+                    html += '<div class="metric-grid">';
+                    
+                    Object.keys(test.details).forEach(key => {
+                        const value = test.details[key];
+                        if (typeof value === 'object' && value !== null) {
+                            // Skip complex objects for now
+                            return;
+                        }
+                        
+                        html += `
+                            <div class="metric-item">
+                                <div class="metric-label">${this.formatLabel(key)}</div>
+                                <div class="metric-value">${this.formatValue(value)}</div>
+                            </div>
+                        `;
+                    });
+                    
+                    html += '</div>';
+                }
+                
+                if (test.scenarios) {
+                    html += '<h5>Scenario Results</h5>';
+                    test.scenarios.forEach(scenario => {
+                        const statusIcon = scenario.passed ? 'status-pass' : 'status-fail';
+                        html += `
+                            <div style="display: flex; align-items: center; gap: 8px; padding: 8px 0;">
+                                <span class="status-icon ${statusIcon}"></span>
+                                <span>${scenario.name}</span>
+                                ${scenario.error ? `<span style="color: #e53e3e;">(${scenario.error})</span>` : ''}
+                            </div>
+                        `;
+                    });
+                }
+                
+                if (test.metrics) {
+                    html += '<h5>Performance Metrics</h5>';
+                    html += '<div class="metric-grid">';
+                    
+                    Object.keys(test.metrics).forEach(key => {
+                        const value = test.metrics[key];
+                        if (typeof value === 'number') {
+                            html += `
+                                <div class="metric-item">
+                                    <div class="metric-label">${this.formatLabel(key)}</div>
+                                    <div class="metric-value">${this.formatValue(value)}</div>
+                                </div>
+                            `;
+                        }
+                    });
+                    
+                    html += '</div>';
+                }
+                
+                return html;
+            }
+            
+            generateIterationSummary(results) {
+                const passRates = results.map(r => parseFloat(r.summary.passRate));
+                const avgPassRate = (passRates.reduce((a, b) => a + b, 0) / passRates.length).toFixed(1);
+                
+                return `
+                    <div class="metric-grid" style="margin-bottom: 20px;">
+                        <div class="metric-item">
+                            <div class="metric-label">Iterations Run</div>
+                            <div class="metric-value">${results.length}</div>
+                        </div>
+                        <div class="metric-item">
+                            <div class="metric-label">Average Pass Rate</div>
+                            <div class="metric-value">${avgPassRate}%</div>
+                        </div>
+                        <div class="metric-item">
+                            <div class="metric-label">Consistent Results</div>
+                            <div class="metric-value">${new Set(passRates).size === 1 ? 'YES' : 'NO'}</div>
+                        </div>
+                    </div>
+                    <h4>Latest Iteration Results</h4>
+                `;
+            }
+            
+            formatLabel(key) {
+                return key.replace(/([A-Z])/g, ' $1')
+                         .replace(/^./, str => str.toUpperCase())
+                         .replace(/Ms$/, ' (ms)')
+                         .replace(/Mb$/, ' (MB)');
+            }
+            
+            formatValue(value) {
+                if (typeof value === 'number') {
+                    if (value < 1 && value > 0) {
+                        return value.toFixed(4);
+                    } else if (value < 100) {
+                        return value.toFixed(2);
+                    } else {
+                        return Math.round(value).toString();
+                    }
+                }
+                return value.toString();
+            }
+            
+            bindToggleEvents() {
+                // Make toggle function global
+                window.toggleTestDetails = (index) => {
+                    const details = document.getElementById(`testDetails${index}`);
+                    details.classList.toggle('visible');
+                };
+            }
+            
+            exportResults() {
+                if (!this.currentResults) {
+                    alert('No results to export. Run tests first.');
+                    return;
+                }
+                
+                const exportData = {
+                    timestamp: new Date().toISOString(),
+                    testConfiguration: {
+                        crossfadeDuration: document.getElementById('crossfadeDuration').value,
+                        testMode: document.getElementById('testMode').value,
+                        iterations: document.getElementById('iterations').value,
+                        performanceThreshold: document.getElementById('performanceThreshold').value
+                    },
+                    results: this.currentResults,
+                    testLog: this.testLog
+                };
+                
+                const blob = new Blob([JSON.stringify(exportData, null, 2)], {
+                    type: 'application/json'
+                });
+                
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `crossfade-test-results-${new Date().toISOString().slice(0, 10)}.json`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                
+                this.logMessage('Test results exported successfully');
+            }
+            
+            updateButtonStates() {
+                this.runButton.disabled = this.isRunning;
+                this.stopButton.disabled = !this.isRunning;
+            }
+            
+            showProgress() {
+                this.progressBar.classList.remove('hidden');
+                this.updateProgress(0);
+            }
+            
+            hideProgress() {
+                this.progressBar.classList.add('hidden');
+            }
+            
+            updateProgress(percent) {
+                this.progressFill.style.width = `${percent}%`;
+            }
+            
+            logMessage(message, type = 'info') {
+                const timestamp = new Date().toLocaleTimeString();
+                const logEntry = `[${timestamp}] ${message}`;
+                this.testLog.push(logEntry);
+                
+                console.log(`[TestRunner] ${message}`);
+                
+                // Update UI status for important messages
+                if (type === 'error') {
+                    this.overallStatus.innerHTML = `<span style="color: #e53e3e;">ERROR: ${message}</span>`;
+                }
+            }
+        }
+        
+        // Initialize test runner when page loads
+        document.addEventListener('DOMContentLoaded', () => {
+            window.testRunner = new TestRunner();
+        });
+    </script>
+</body>
+</html>

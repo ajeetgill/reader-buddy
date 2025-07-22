@@ -53,7 +53,8 @@ let userPreferences = {
   voice: 'af_bella',
   volume: 1.0,
   theme: 'auto',
-  position: null
+  position: null,
+  crossfadingEnabled: true
 };
 
 // Load user preferences
@@ -216,6 +217,16 @@ function createFloatingWidget(x, y) {
           <option value="af_heart">Heart (American Female)</option>
         </select>
       </div>
+      
+      <!-- Crossfading toggle -->
+      <div class="control-group checkbox-group">
+        <label class="checkbox-label">
+          <input type="checkbox" id="crossfading-toggle" ${userPreferences.crossfadingEnabled ? 'checked' : ''} aria-label="Enable smooth audio crossfading"/>
+          <span class="checkbox-custom"></span>
+          <span class="checkbox-text">Smooth Crossfading</span>
+          <span class="checkbox-hint">Eliminates audio gaps between chunks</span>
+        </label>
+      </div>
     </div>
     
     <div class="widget-minimized" style="display: none;">
@@ -354,8 +365,13 @@ function setupWidgetEventListeners() {
       }
       
       // For streaming mode, regenerate with new speed instead of pitch shifting
-      if (isStreamingMode && streamingPlayer && audioState === AudioState.PLAYING) {
+      if (isStreamingMode && streamingPlayer && (audioState === AudioState.PLAYING || audioState === AudioState.PAUSED)) {
         console.log('[Reader Buddy] Speed changed during streaming - regenerating audio');
+        
+        // Set loading state immediately
+        audioState = AudioState.LOADING;
+        updatePlayPauseButton();
+        showStatus(`Adjusting speed to ${currentSpeed}x...`);
         
         // Stop current playback
         stopAudioOnly();
@@ -398,6 +414,22 @@ function setupWidgetEventListeners() {
     voiceSelect.addEventListener('change', (e) => {
       currentVoice = e.target.value;
       userPreferences.voice = currentVoice;
+      savePreferences();
+    });
+  }
+  
+  // Crossfading toggle
+  const crossfadingToggle = floatingWidget.querySelector('#crossfading-toggle');
+  if (crossfadingToggle) {
+    crossfadingToggle.addEventListener('change', (e) => {
+      userPreferences.crossfadingEnabled = e.target.checked;
+      
+      // Apply crossfading setting to streaming player
+      if (streamingPlayer && streamingPlayer.setCrossfadingEnabled) {
+        streamingPlayer.setCrossfadingEnabled(userPreferences.crossfadingEnabled);
+        console.log(`[Content] Crossfading ${userPreferences.crossfadingEnabled ? 'enabled' : 'disabled'}`);
+      }
+      
       savePreferences();
     });
   }
@@ -1452,6 +1484,12 @@ function initializeHighlightingSystem() {
   
   if (!streamingPlayer) {
     streamingPlayer = new StreamingAudioPlayer();
+    
+    // Apply crossfading preference
+    if (streamingPlayer.setCrossfadingEnabled) {
+      streamingPlayer.setCrossfadingEnabled(userPreferences.crossfadingEnabled);
+      console.log(`[Content] Initialized streaming player with crossfading ${userPreferences.crossfadingEnabled ? 'enabled' : 'disabled'}`);
+    }
     
     // Set up streaming player callbacks
     streamingPlayer.setCallbacks(

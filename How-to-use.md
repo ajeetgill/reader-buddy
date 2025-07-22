@@ -108,19 +108,21 @@ cd reader-buddy
 - **Stop**: Click the stop button
 - **Skip**: Use the forward/backward buttons (±5 seconds)
 - **Jump to Position**: Click anywhere on the progress bar
-- **Speed Control**: Adjust slider or use arrow keys (up/down)
+- **Speed Control**: Adjust slider or use arrow keys (up/down) - shows loading state
 - **Volume**: Adjust the volume slider
 - **Word Navigation**: Click any highlighted word to jump there
+- **Smooth Crossfading**: Toggle checkbox to enable/disable seamless audio transitions
 
 ## Features
 
 ### Core Features
 - **Streaming Audio**: Playback starts in < 1 second with progressive loading
+- **Smooth Crossfading**: Seamless transitions between audio chunks (toggleable)
 - **Word-Level Highlighting**: Real-time synchronization between audio and text
 - **Click-to-Jump**: Click any word to jump to that position in the audio
 - **Auto Play Buttons**: Hover over long paragraphs to see play buttons
 - **11 Natural Voices**: American and British accents, male and female options
-- **Speed Control**: Adjustable from 0.5x to 4x speed
+- **Speed Control**: Adjustable from 0.5x to 4x speed with loading feedback
 - **Volume Control**: Built-in volume adjustment
 - **Draggable Widget**: Moveable control panel that remembers position
 
@@ -130,10 +132,17 @@ cd reader-buddy
   - Arrow Up/Down: Adjust speed
   - Shift + Arrow Left/Right: Skip ±5 seconds
   - Escape: Close widget
-- **Visual Progress**: Multiple progress indicators
-- **Theme Support**: Auto/Light/Dark themes
-- **Persistent Settings**: Remembers your preferences
-- **Performance Optimized**: Handles large texts efficiently
+- **Visual Progress**: Multiple progress indicators with real-time updates
+- **Theme Support**: Auto/Light/Dark themes with system detection
+- **Persistent Settings**: Remembers your preferences including crossfading setting
+- **Performance Optimized**: Handles large texts efficiently with adaptive optimization
+- **A/B Testing**: Compare audio quality with crossfading on/off
+
+### Audio Quality Features
+- **Equal-Power Crossfading**: Maintains constant volume during transitions
+- **WSOLA Timing**: Advanced audio processing for optimal chunk alignment
+- **Adaptive Performance**: Automatically optimizes based on device capabilities
+- **Zero Audio Gaps**: Seamless playback without interruptions
 
 ## Troubleshooting
 

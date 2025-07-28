@@ -1,0 +1,81 @@
+{
+  "sessionId": "session-1753239814092-8qhrayuvk",
+  "checkpointId": "checkpoint-1753239844095-ofd9nrdc0",
+  "checkpointName": "auto-save-1753239844095",
+  "timestamp": "2025-07-23T03:04:04.095Z",
+  "data": {
+    "timestamp": "2025-07-23T03:04:04.094Z",
+    "changeCount": 5,
+    "changesByType": {
+      "swarm_created": [
+        {
+          "type": "swarm_created",
+          "data": {
+            "swarmId": "swarm-1753239814091-1h3uvyqz0",
+            "swarmName": "hive-1753239814083",
+            "objective": "In this folder I have backend folder which has flask server for a tts frontend. The current frontend is a chrome extension (which is in folder named ). You have to create a Tauri desktop application for backend text-to-speech with the following specifications:\n\nPROJECT: TTS Desktop App\nTECH STACK: Tauri (Rust + Web Technologies), connecting to Flask backend on localhost:8000/8001\n\nCONTEXT:\n- Existing Flask server with Kokoro TTS (HTTP: 8000, WebSocket: 8001)\n- Supports PCM16 audio streaming with word boundaries\n- Port Chrome extension functionality to native desktop app\n\nCORE FEATURES:\n1. FILE MANAGEMENT:\n   - Drag & drop support (.txt, .md, .rtf, .pdf, .epub)\n   - File browser with queue/playlist\n   - Readable content display\n\n2. AUDIO STREAMING:\n   - WebSocket connection to ws://localhost:8001\n   - Web Audio API for PCM16 playback\n   - Controls: play/pause/stop, progress bar, speed (0.5x-4x), volume\n   - Optional crossfading between chunks\n\n3. TEXT SYNCHRONIZATION:\n   - Word-level highlighting synced with audio\n   - Click-to-jump navigation\n   - Auto-scroll with current word\n   - Dark/light theme support\n\n4. VOICE SELECTION:\n   - Voices: af_sky, af_bella, am_adam, am_michael, bf_emma, bf_isabella, bm_george, bm_lewis, af_nicole, af_heart, af_star\n   - Persistent selection\n\nTECHNICAL STRUCTURE:\nFrontend (src/):\n- index.html (main UI)\n- styles.css (modern, clean design)\n- js/app.js (main logic)\n- js/websocket.js (streaming handler)\n- js/audio-player.js (Web Audio API)\n- js/file-handler.js (file queue)\n- js/text-sync.js (highlighting)\n\nRust Backend (src-tauri/):\n- File system commands\n- Window management\n- System tray integration\n- Global shortcuts (Space: play/pause, Cmd+O: open)\n\nWEBSOCKET PROTOCOL:\nRequest: {action: 'tts', text: string, voice: string, speed: number, stream: true}\nResponse: {type: 'audio_chunk', chunk: base64, sentence_index: number, word_boundaries: array, sample_rate: 24000}\n\nUI REQUIREMENTS:\n- Sidebar file list\n- Main text display area\n- Bottom playback controls\n- macOS native feel\n- Smooth animations\n- System tray with menu\n\nADDITIONAL FEATURES:\n- Preferences window (voice, theme, shortcuts, buffer size)\n- PDF/EPUB text extraction\n- Bookmark/resume functionality\n- Export to MP3\n- Timestamped text export\n\nDELIVERABLES:\n1. Complete Tauri project structure\n2. All HTML/CSS/JS files with ES6+ and proper error handling\n3. Rust IPC commands\n4. macOS build configuration\n5. Comprehensive README\n\nFocus on creating a polished, native macOS experience superior to the Chrome extension.",
+            "workerCount": 8
+          },
+          "timestamp": "2025-07-23T03:03:34.093Z"
+        }
+      ],
+      "agent_activity": [
+        {
+          "type": "agent_activity",
+          "data": {
+            "agentId": "worker-swarm-1753239814091-1h3uvyqz0-0",
+            "activity": "spawned",
+            "data": {
+              "type": "researcher",
+              "name": "Researcher Worker 1"
+            }
+          },
+          "timestamp": "2025-07-23T03:03:34.093Z"
+        },
+        {
+          "type": "agent_activity",
+          "data": {
+            "agentId": "worker-swarm-1753239814091-1h3uvyqz0-1",
+            "activity": "spawned",
+            "data": {
+              "type": "coder",
+              "name": "Coder Worker 2"
+            }
+          },
+          "timestamp": "2025-07-23T03:03:34.093Z"
+        },
+        {
+          "type": "agent_activity",
+          "data": {
+            "agentId": "worker-swarm-1753239814091-1h3uvyqz0-2",
+            "activity": "spawned",
+            "data": {
+              "type": "analyst",
+              "name": "Analyst Worker 3"
+            }
+          },
+          "timestamp": "2025-07-23T03:03:34.093Z"
+        },
+        {
+          "type": "agent_activity",
+          "data": {
+            "agentId": "worker-swarm-1753239814091-1h3uvyqz0-3",
+            "activity": "spawned",
+            "data": {
+              "type": "tester",
+              "name": "Tester Worker 4"
+            }
+          },
+          "timestamp": "2025-07-23T03:03:34.093Z"
+        }
+      ]
+    },
+    "statistics": {
+      "tasksProcessed": 0,
+      "tasksCompleted": 0,
+      "memoryUpdates": 0,
+      "agentActivities": 4,
+      "consensusDecisions": 0
+    }
+  }
+}

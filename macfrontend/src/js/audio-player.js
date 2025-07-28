@@ -1,0 +1,542 @@
+// Web Audio API Player for Reader Buddy Desktop
+// Handles PCM16 audio chunk playback with optional crossfading
+
+export class AudioPlayer {
+  constructor() {
+    this.audioContext = null;
+    this.sampleRate = 24000;
+    this.isPlaying = false;
+    this.isPaused = false;
+    this.isStreaming = false;
+    
+    // Audio chunks and scheduling
+    this.chunks = [];
+    this.scheduledSources = [];
+    this.nextChunkTime = 0;
+    this.startTime = 0;
+    this.pauseTime = 0;
+    this.totalScheduledDuration = 0;
+    
+    // Audio settings
+    this.currentVolume = 1.0;
+    this.currentSpeed = 1.0;
+    this.crossfadingEnabled = true;
+    this.crossfadeDuration = 0.05; // 50ms default
+    
+    // Callbacks
+    this.onPlayCallback = null;
+    this.onEndedCallback = null;
+    this.onErrorCallback = null;
+    this.onProgressCallback = null;
+    
+    // Audio nodes
+    this.gainNode = null;
+    
+    // Progress tracking
+    this.progressInterval = null;
+    this.totalSamples = 0;
+    this.bufferedDuration = 0;
+    
+    // Initialize audio context
+    this.initAudioContext();
+  }
+  
+  initAudioContext() {
+    try {
+      this.audioContext = new (window.AudioContext || window.webkitAudioContext)({
+        sampleRate: this.sampleRate
+      });
+      
+      // Create gain node for volume control
+      this.gainNode = this.audioContext.createGain();
+      this.gainNode.connect(this.audioContext.destination);
+      this.gainNode.gain.value = this.currentVolume;
+      
+      console.log('[AudioPlayer] Audio context initialized');
+    } catch (error) {
+      console.error('[AudioPlayer] Failed to initialize audio context:', error);
+      if (this.onErrorCallback) {
+        this.onErrorCallback(error);
+      }
+    }
+  }
+  
+  // Start streaming session
+  startStreaming(sampleRate = 24000) {
+    this.cleanup();
+    this.sampleRate = sampleRate;
+    this.isStreaming = true;
+    this.chunks = [];
+    this.nextChunkTime = 0;
+    this.totalSamples = 0;
+    this.bufferedDuration = 0;
+    
+    // Resume audio context if suspended
+    if (this.audioContext.state === 'suspended') {
+      this.audioContext.resume();
+    }
+    
+    console.log('[AudioPlayer] Streaming session started');
+  }
+  
+  // Add audio chunk to the streaming buffer
+  async addChunk(base64Audio, chunkIndex, batchComplete = false) {
+    if (!this.isStreaming) {
+      console.warn('[AudioPlayer] Not in streaming mode');
+      return;
+    }
+    
+    try {
+      // Decode base64 to ArrayBuffer
+      const binaryString = atob(base64Audio);
+      const bytes = new Uint8Array(binaryString.length);
+      for (let i = 0; i < binaryString.length; i++) {
+        bytes[i] = binaryString.charCodeAt(i);
+      }
+      
+      // Convert PCM16 to Float32
+      const pcm16 = new Int16Array(bytes.buffer);
+      const float32 = new Float32Array(pcm16.length);
+      for (let i = 0; i < pcm16.length; i++) {
+        float32[i] = pcm16[i] / 32768.0;
+      }
+      
+      // Create audio buffer
+      const audioBuffer = this.audioContext.createBuffer(
+        1, // mono
+        float32.length,
+        this.sampleRate
+      );
+      audioBuffer.getChannelData(0).set(float32);
+      
+      // Store chunk info
+      const chunkInfo = {
+        buffer: audioBuffer,
+        index: chunkIndex,
+        duration: audioBuffer.duration,
+        batchComplete: batchComplete
+      };
+      
+      this.chunks.push(chunkInfo);
+      this.totalSamples += float32.length;
+      this.bufferedDuration += audioBuffer.duration;
+      
+      // Schedule playback
+      this.scheduleChunk(chunkInfo);
+      
+      // Start playback on first chunk
+      if (chunkIndex === 0 && !this.isPlaying) {
+        this.play();
+      }
+      
+      console.log(`[AudioPlayer] Added chunk ${chunkIndex}, duration: ${audioBuffer.duration.toFixed(2)}s`);
+      
+    } catch (error) {
+      console.error('[AudioPlayer] Error adding chunk:', error);
+      if (this.onErrorCallback) {
+        this.onErrorCallback(error);
+      }
+    }
+  }
+  
+  // Schedule a chunk for playback
+  scheduleChunk(chunkInfo) {
+    if (!this.audioContext || this.isPaused) return;
+    
+    const currentTime = this.audioContext.currentTime;
+    const startTime = Math.max(currentTime + 0.1, this.nextChunkTime);
+    
+    const source = this.audioContext.createBufferSource();
+    source.buffer = chunkInfo.buffer;
+    source.playbackRate.value = this.currentSpeed;
+    
+    // Apply crossfading if enabled and not the first chunk
+    if (this.crossfadingEnabled && this.scheduledSources.length > 0) {
+      const prevSource = this.scheduledSources[this.scheduledSources.length - 1];
+      const overlapTime = Math.min(this.crossfadeDuration, chunkInfo.duration * 0.1);
+      
+      // Create gain nodes for crossfade
+      const fadeOutGain = this.audioContext.createGain();
+      const fadeInGain = this.audioContext.createGain();
+      
+      // Connect through gain nodes
+      source.connect(fadeInGain);
+      fadeInGain.connect(this.gainNode);
+      
+      // Schedule crossfade
+      const fadeStartTime = startTime - overlapTime;
+      
+      // Fade in new chunk
+      fadeInGain.gain.setValueAtTime(0, fadeStartTime);
+      fadeInGain.gain.linearRampToValueAtTime(1, startTime);
+      
+      // Update previous chunk's fade out if it hasn't started yet
+      if (prevSource.fadeOutGain && prevSource.startTime + prevSource.duration > fadeStartTime) {
+        prevSource.fadeOutGain.gain.cancelScheduledValues(fadeStartTime);
+        prevSource.fadeOutGain.gain.setValueAtTime(1, fadeStartTime);
+        prevSource.fadeOutGain.gain.linearRampToValueAtTime(0, startTime);
+      }
+      
+      // Store gain node reference
+      source._fadeInGain = fadeInGain;
+    } else {
+      // No crossfade - connect directly
+      source.connect(this.gainNode);
+    }
+    
+    // Schedule playback
+    source.start(startTime);
+    
+    // Calculate next chunk time
+    const adjustedDuration = chunkInfo.duration / this.currentSpeed;
+    this.nextChunkTime = startTime + adjustedDuration;
+    
+    // Store source info
+    const sourceInfo = {
+      source: source,
+      startTime: startTime,
+      duration: adjustedDuration,
+      chunkIndex: chunkInfo.index,
+      fadeOutGain: source._fadeInGain // Store for potential fade out
+    };
+    
+    this.totalScheduledDuration += adjustedDuration;
+    this.scheduledSources.push(sourceInfo);
+    
+    // Clean up finished sources
+    source.onended = () => {
+      const index = this.scheduledSources.findIndex(s => s.source === source);
+      if (index !== -1) {
+        this.scheduledSources.splice(index, 1);
+      }
+      
+      // Check if all chunks have finished
+      if (this.scheduledSources.length === 0 && !this.isStreaming) {
+        this.onStreamEnd();
+      }
+    };
+  }
+  
+  // End streaming session
+  endStreaming() {
+    this.isStreaming = false;
+    console.log(`[AudioPlayer] Streaming ended. Total chunks: ${this.chunks.length}, Duration: ${this.bufferedDuration.toFixed(2)}s`);
+  }
+  
+  // Play audio
+  play() {
+    if (this.isPlaying) return;
+    
+    if (this.audioContext.state === 'suspended') {
+      this.audioContext.resume();
+    }
+    
+    this.isPlaying = true;
+    this.isPaused = false;
+    this.startTime = this.audioContext.currentTime;
+    this.startProgressTracking();
+    
+    if (this.onPlayCallback) {
+      this.onPlayCallback();
+    }
+    
+    console.log('[AudioPlayer] Playback started');
+  }
+  
+  // Pause audio
+  pause() {
+    if (!this.isPlaying || this.isPaused) return;
+    
+    this.isPaused = true;
+    this.pauseTime = this.audioContext.currentTime;
+    
+    // Stop all scheduled sources
+    this.scheduledSources.forEach(sourceInfo => {
+      try {
+        sourceInfo.source.stop();
+      } catch (e) {
+        // Source might have already ended
+      }
+    });
+    
+    this.scheduledSources = [];
+    this.stopProgressTracking();
+    
+    console.log('[AudioPlayer] Playback paused');
+  }
+  
+  // Resume from pause
+  resume() {
+    if (!this.isPaused) return;
+    
+    this.isPaused = false;
+    const pauseDuration = this.audioContext.currentTime - this.pauseTime;
+    this.startTime += pauseDuration;
+    
+    // Reschedule remaining chunks
+    const currentProgress = this.getCurrentTime();
+    let accumulatedTime = 0;
+    
+    this.nextChunkTime = this.audioContext.currentTime;
+    
+    for (const chunkInfo of this.chunks) {
+      const chunkDuration = chunkInfo.duration / this.currentSpeed;
+      
+      if (accumulatedTime + chunkDuration > currentProgress) {
+        // This chunk needs to be scheduled
+        const offsetInChunk = Math.max(0, currentProgress - accumulatedTime);
+        
+        if (offsetInChunk < chunkDuration) {
+          // Create a partial buffer if needed
+          const remainingDuration = chunkDuration - offsetInChunk;
+          const startSample = Math.floor(offsetInChunk * this.sampleRate);
+          
+          // Schedule the remaining part of this chunk
+          this.schedulePartialChunk(chunkInfo, startSample);
+        }
+      }
+      
+      accumulatedTime += chunkDuration;
+    }
+    
+    this.startProgressTracking();
+    console.log('[AudioPlayer] Playback resumed');
+  }
+  
+  // Schedule a partial chunk (for resuming)
+  schedulePartialChunk(chunkInfo, startSample) {
+    const source = this.audioContext.createBufferSource();
+    source.buffer = chunkInfo.buffer;
+    source.playbackRate.value = this.currentSpeed;
+    source.connect(this.gainNode);
+    
+    const startTime = this.nextChunkTime;
+    const startOffset = startSample / this.sampleRate;
+    const duration = (chunkInfo.buffer.duration - startOffset) / this.currentSpeed;
+    
+    source.start(startTime, startOffset);
+    
+    this.nextChunkTime = startTime + duration;
+    
+    const sourceInfo = {
+      source: source,
+      startTime: startTime,
+      duration: duration,
+      chunkIndex: chunkInfo.index
+    };
+    
+    this.scheduledSources.push(sourceInfo);
+    
+    source.onended = () => {
+      const index = this.scheduledSources.findIndex(s => s.source === source);
+      if (index !== -1) {
+        this.scheduledSources.splice(index, 1);
+      }
+    };
+  }
+  
+  // Stop audio
+  stop() {
+    if (!this.isPlaying) return;
+    
+    // Stop all scheduled sources
+    this.scheduledSources.forEach(sourceInfo => {
+      try {
+        sourceInfo.source.stop();
+      } catch (e) {
+        // Source might have already ended
+      }
+    });
+    
+    this.scheduledSources = [];
+    this.isPlaying = false;
+    this.isPaused = false;
+    this.stopProgressTracking();
+    
+    console.log('[AudioPlayer] Playback stopped');
+  }
+  
+  // Set volume (0.0 to 1.0)
+  setVolume(volume) {
+    this.currentVolume = Math.max(0, Math.min(1, volume));
+    if (this.gainNode) {
+      this.gainNode.gain.value = this.currentVolume;
+    }
+  }
+  
+  // Set playback speed
+  setPlaybackRate(rate) {
+    const oldRate = this.currentSpeed;
+    const newRate = Math.max(0.5, Math.min(4, rate));
+    
+    if (oldRate === newRate) return;
+    
+    this.currentSpeed = newRate;
+    
+    // Update currently playing sources
+    if (this.isPlaying && !this.isPaused && this.scheduledSources.length > 0) {
+      // Get current progress before rate change
+      const currentProgress = this.getCurrentTime();
+      
+      // Stop all currently scheduled sources
+      const sourcesToStop = [...this.scheduledSources];
+      this.scheduledSources = [];
+      
+      sourcesToStop.forEach(sourceInfo => {
+        try {
+          sourceInfo.source.stop();
+          sourceInfo.source.disconnect();
+        } catch (e) {
+          // Source might have already ended
+        }
+      });
+      
+      // Reschedule from current position with new rate
+      this.nextChunkTime = this.audioContext.currentTime;
+      let accumulatedTime = 0;
+      
+      for (const chunkInfo of this.chunks) {
+        const chunkDuration = chunkInfo.buffer.duration;
+        
+        if (accumulatedTime + chunkDuration > currentProgress) {
+          // This chunk needs to be scheduled
+          const offsetInChunk = Math.max(0, currentProgress - accumulatedTime);
+          
+          if (offsetInChunk < chunkDuration) {
+            // Schedule the remaining part of this chunk
+            const startSample = Math.floor(offsetInChunk * this.sampleRate);
+            this.schedulePartialChunk(chunkInfo, startSample);
+          }
+        }
+        
+        accumulatedTime += chunkDuration;
+      }
+      
+      console.log(`[AudioPlayer] Playback rate changed to ${this.currentSpeed}x`);
+    }
+  }
+  
+  // Get current playback time
+  getCurrentTime() {
+    if (!this.isPlaying) return 0;
+    
+    if (this.isPaused) {
+      return (this.pauseTime - this.startTime) * this.currentSpeed;
+    }
+    
+    return (this.audioContext.currentTime - this.startTime) * this.currentSpeed;
+  }
+  
+  // Get total duration
+  getDuration() {
+    return this.bufferedDuration;
+  }
+  
+  // Progress tracking
+  startProgressTracking() {
+    this.stopProgressTracking();
+    
+    this.progressInterval = setInterval(() => {
+      if (this.onProgressCallback && this.isPlaying && !this.isPaused) {
+        const currentTime = this.getCurrentTime();
+        const duration = this.getDuration();
+        const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
+        
+        this.onProgressCallback({
+          currentTime: currentTime,
+          duration: duration,
+          progress: progress,
+          buffered: this.bufferedDuration,
+          isStreaming: this.isStreaming
+        });
+      }
+    }, 100);
+  }
+  
+  stopProgressTracking() {
+    if (this.progressInterval) {
+      clearInterval(this.progressInterval);
+      this.progressInterval = null;
+    }
+  }
+  
+  // Handle stream end
+  onStreamEnd() {
+    this.isPlaying = false;
+    this.stopProgressTracking();
+    
+    if (this.onEndedCallback) {
+      this.onEndedCallback();
+    }
+    
+    console.log('[AudioPlayer] Stream playback ended');
+  }
+  
+  // Seek to specific time
+  seekTo(time) {
+    if (time < 0 || time > this.getDuration()) return;
+    
+    const wasPlaying = this.isPlaying && !this.isPaused;
+    
+    // Stop current playback
+    this.stop();
+    
+    // Reset timing
+    this.startTime = this.audioContext.currentTime - (time / this.currentSpeed);
+    
+    // Restart if was playing
+    if (wasPlaying) {
+      this.isPlaying = true;
+      this.resume();
+    }
+  }
+  
+  // Set callbacks
+  setCallbacks(onPlay, onEnded, onError, onProgress) {
+    this.onPlayCallback = onPlay;
+    this.onEndedCallback = onEnded;
+    this.onErrorCallback = onError;
+    this.onProgressCallback = onProgress;
+  }
+  
+  // Enable or disable crossfading
+  setCrossfadingEnabled(enabled) {
+    this.crossfadingEnabled = enabled;
+    console.log(`[AudioPlayer] Crossfading ${enabled ? 'enabled' : 'disabled'}`);
+  }
+  
+  // Set crossfade duration (in seconds)
+  setCrossfadeDuration(duration) {
+    this.crossfadeDuration = Math.max(0.01, Math.min(0.5, duration));
+    console.log(`[AudioPlayer] Crossfade duration set to ${this.crossfadeDuration}s`);
+  }
+  
+  // Clean up resources
+  cleanup() {
+    this.stop();
+    this.chunks = [];
+    this.scheduledSources = [];
+    this.nextChunkTime = 0;
+    this.totalSamples = 0;
+    this.bufferedDuration = 0;
+    this.isStreaming = false;
+    this.totalScheduledDuration = 0;
+  }
+  
+  // Get player state
+  getState() {
+    return {
+      isPlaying: this.isPlaying,
+      isPaused: this.isPaused,
+      isStreaming: this.isStreaming,
+      currentTime: this.getCurrentTime(),
+      duration: this.getDuration(),
+      volume: this.currentVolume,
+      playbackRate: this.currentSpeed,
+      bufferedChunks: this.chunks.length,
+      bufferedDuration: this.bufferedDuration,
+      crossfadingEnabled: this.crossfadingEnabled,
+      crossfadeDuration: this.crossfadeDuration
+    };
+  }
+}

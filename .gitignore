@@ -7,6 +7,13 @@ backend/*.pyd
 backend/.Python
 backend/pip-log.txt
 backend/pip-delete-this-directory.txt
+backend/.env
+backend/.env.local
+backend/*.db
+backend/*.db-shm
+backend/*.db-wal
+backend/.hive-mind/
+backend/*-fallback.txt
 
 # Kokoro model cache
 backend/.cache/
@@ -36,3 +43,20 @@ extension.pem
 
 # Node modules (if you add any later)
 node_modules/
+
+# macfrontend specific ignores
+macfrontend/node_modules/
+macfrontend/dist/
+macfrontend/dist-ssr/
+macfrontend/*.local
+macfrontend/.env.local
+macfrontend/.env.*.local
+macfrontend/src-tauri/target/
+macfrontend/src-tauri/WixTools/
+macfrontend/.hive-mind/
+macfrontend/.DS_Store
+macfrontend/npm-debug.log*
+macfrontend/yarn-debug.log*
+macfrontend/yarn-error.log*
+macfrontend/pnpm-debug.log*
+macfrontend/lerna-debug.log*

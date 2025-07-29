@@ -25,7 +25,19 @@ git clone https://github.com/yourusername/reader-buddy.git
 cd reader-buddy
 ```
 
-### Step 2: Set Up the Backend Server
+### Step 2: Configure Environment (Optional)
+
+Reader Buddy supports configuration via environment variables:
+
+```bash
+# Copy the example configuration
+cp .env.example .env
+
+# Edit to customize settings (optional)
+nano .env  # or use your preferred editor
+```
+
+### Step 3: Set Up the Backend Server
 
 1. Navigate to the backend directory:
    ```bash
@@ -63,7 +75,7 @@ cd reader-buddy
    
    **Note**: The first time you use a voice, Kokoro will download the model files (~50-100MB per voice). This is a one-time download per voice.
 
-### Step 3: Install the Chrome Extension
+### Step 4: Install the Chrome Extension
 
 1. Open Google Chrome
 2. Navigate to `chrome://extensions/`
@@ -71,13 +83,15 @@ cd reader-buddy
 4. Click "Load unpacked"
 5. Select the `extension` folder from the cloned repository
 6. The Reader Buddy icon should appear in your Chrome toolbar
+7. Look for the connection status indicator (wifi icon) in the widget
 
 ## Using Reader Buddy
 
 ### Method 1: Text Selection Widget
-1. Select any text on a webpage
+1. Select any text on a webpage (max 50k characters)
 2. A floating control widget appears with audio controls
 3. The widget includes:
+   - Connection status indicator (green wifi = connected, red = disconnected)
    - Play/Pause button
    - Stop button
    - Skip forward/backward (5 seconds)
@@ -87,6 +101,7 @@ cd reader-buddy
    - Voice selection (11 natural voices)
    - Minimize/expand toggle
    - Draggable interface
+   - Smooth crossfading toggle
 
 ### Method 2: Right-Click Context Menu
 1. Select text on any webpage
@@ -144,13 +159,24 @@ cd reader-buddy
 - **Adaptive Performance**: Automatically optimizes based on device capabilities
 - **Zero Audio Gaps**: Seamless playback without interruptions
 
+### Recent Improvements
+- **Connection Status**: Real-time indicator shows backend connection state
+- **Smart Reconnection**: Exponential backoff (1s→30s) prevents server overload
+- **Text Size Limits**: Enforces 50k char / 8k word limit with helpful messages
+- **Better Error Messages**: Actionable troubleshooting steps for all errors
+- **Performance Optimization**: Reduced update intervals for smoother playback
+- **Accessibility**: Respects `prefers-reduced-motion` system setting
+- **Beautiful Icons**: Consistent UI with bundled lucide icons library
+
 ## Troubleshooting
 
 ### Backend Server Not Running
+- Check the connection status indicator (wifi icon) in the widget
 - Ensure the Python server is running in a terminal window
-- Check that no other application is using port 8000
+- Check that no other application is using ports 8000/8001
 - Verify all Python dependencies are installed correctly
 - Make sure you've activated the virtual environment: `source venv/bin/activate`
+- Extension will automatically retry connection with exponential backoff
 
 ### macOS Specific Issues
 - **"espeak-ng not found"**: Install Homebrew and run `brew install espeak-ng`
@@ -171,7 +197,13 @@ cd reader-buddy
 - Make sure the extension is enabled in Chrome
 - Check the browser console for error messages (F12 → Console tab)
 - Try reloading the extension from `chrome://extensions/`
-- Ensure the backend server is running (check for "Backend connected ✓" in popup)
+- Ensure the backend server is running (check wifi icon in widget)
+
+### Text Too Large Error
+- Reader Buddy has a maximum limit of 50,000 characters or 8,000 words
+- Select smaller portions of text for reading
+- The extension will show a helpful error message with the exact limits
+- This prevents browser freezing and ensures smooth performance
 
 ### First-Time Model Download
 - The first time you use a voice, Kokoro will download the model files

@@ -4,11 +4,22 @@
 const BACKEND_URL = 'http://localhost:8000';
 const WS_URL = 'ws://localhost:8001';
 
+// WebSocket reconnection configuration
+const WS_RECONNECT_CONFIG = {
+  initialDelay: 1000,      // Start with 1 second
+  maxDelay: 30000,         // Max 30 seconds
+  multiplier: 1.5,         // Exponential backoff multiplier
+  maxAttempts: 10,         // Max reconnection attempts (0 = infinite)
+  jitter: 0.3              // 30% jitter to prevent thundering herd
+};
+
 let socket = null;
 let isConnected = false;
 let pendingRequests = new Map(); // Track pending TTS requests
 let streamingSessions = new Map(); // Track active streaming sessions
 let reconnectTimer = null;
+let reconnectAttempts = 0;
+let currentReconnectDelay = WS_RECONNECT_CONFIG.initialDelay;
 
 // Initialize WebSocket connection
 function initializeWebSocket() {
@@ -20,6 +31,10 @@ function initializeWebSocket() {
     socket.onopen = () => {
       console.log('WebSocket connected');
       isConnected = true;
+      
+      // Reset reconnection state on successful connection
+      reconnectAttempts = 0;
+      currentReconnectDelay = WS_RECONNECT_CONFIG.initialDelay;
       
       // Clear reconnect timer
       if (reconnectTimer) {
@@ -56,13 +71,8 @@ function initializeWebSocket() {
         });
       });
       
-      // Attempt to reconnect after 3 seconds
-      if (!reconnectTimer) {
-        reconnectTimer = setTimeout(() => {
-          reconnectTimer = null;
-          initializeWebSocket();
-        }, 3000);
-      }
+      // Attempt to reconnect with exponential backoff
+      scheduleReconnect();
     };
     
     socket.onmessage = (event) => {
@@ -111,14 +121,53 @@ function initializeWebSocket() {
   } catch (error) {
     console.error('Failed to create WebSocket:', error);
     
-    // Retry connection after 3 seconds
-    if (!reconnectTimer) {
-      reconnectTimer = setTimeout(() => {
-        reconnectTimer = null;
-        initializeWebSocket();
-      }, 3000);
-    }
+    // Retry connection with exponential backoff
+    scheduleReconnect();
   }
+}
+
+// Schedule WebSocket reconnection with exponential backoff
+function scheduleReconnect() {
+  // Check if we've exceeded max attempts
+  if (WS_RECONNECT_CONFIG.maxAttempts > 0 && reconnectAttempts >= WS_RECONNECT_CONFIG.maxAttempts) {
+    console.error(`WebSocket reconnection failed after ${reconnectAttempts} attempts`);
+    
+    // Notify all tabs that reconnection has failed
+    chrome.tabs.query({}, (tabs) => {
+      tabs.forEach(tab => {
+        chrome.tabs.sendMessage(tab.id, { 
+          action: 'connectionFailed',
+          maxAttemptsReached: true 
+        }).catch(() => {});
+      });
+    });
+    return;
+  }
+  
+  // Clear any existing timer
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+  }
+  
+  // Calculate delay with jitter
+  const jitter = currentReconnectDelay * WS_RECONNECT_CONFIG.jitter;
+  const jitterValue = (Math.random() * 2 - 1) * jitter; // Random between -jitter and +jitter
+  const delayWithJitter = Math.round(currentReconnectDelay + jitterValue);
+  
+  console.log(`Scheduling WebSocket reconnection attempt ${reconnectAttempts + 1} in ${delayWithJitter}ms`);
+  
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    reconnectAttempts++;
+    
+    // Update delay for next attempt (exponential backoff)
+    currentReconnectDelay = Math.min(
+      currentReconnectDelay * WS_RECONNECT_CONFIG.multiplier,
+      WS_RECONNECT_CONFIG.maxDelay
+    );
+    
+    initializeWebSocket();
+  }, delayWithJitter);
 }
 
 // Handle stream start message

@@ -20,6 +20,7 @@
     {
       "matches": ["<all_urls>"],
       "js": [
+        "js/icons/lucide-icons.js",
         "js/audio-transitioner.js",
         "js/streaming-audio-player.js",
         "js/text-highlighter.js",

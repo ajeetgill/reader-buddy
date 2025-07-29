@@ -83,8 +83,8 @@ class SimpleTextSync {
     // Calculate estimated duration for each sentence
     this.calculateSentenceDurations();
 
-    // Start sync interval
-    this.syncInterval = setInterval(() => this.updateSync(), 100);
+    // Start sync interval (optimized to 250ms for better performance)
+    this.syncInterval = setInterval(() => this.updateSync(), 250);
     
     // Highlight first sentence
     this.highlightSentence(0);
@@ -208,7 +208,7 @@ class SimpleTextSync {
     if (!this.isActive || this.syncInterval) return;
 
     this.totalPauseDuration += Date.now() - this.pausedTime;
-    this.syncInterval = setInterval(() => this.updateSync(), 100);
+    this.syncInterval = setInterval(() => this.updateSync(), 250);
 
     console.log('[SimpleTextSync] Resumed');
   }

@@ -23,10 +23,14 @@ Reader Buddy is an advanced Chrome extension that brings natural text-to-speech 
 - [x] **Web Audio API Crossfading** - Equal-power crossfade with WSOLA timing adjustment
 - [x] **Smart Text Segmentation** - Intelligent sentence boundary detection with pySBD
 - [x] **Performance Optimization** - Handles large texts with adaptive buffering
-- [x] **Auto-Reconnection** - Robust connection handling with keep-alive pings
+- [x] **Auto-Reconnection** - Exponential backoff with jitter (1s→30s max)
 - [x] **Persistent User Preferences** - Saves settings including crossfading preference
 - [x] **Theme Support** - Auto/light/dark themes with system detection
 - [x] **Comprehensive Testing** - Built-in test framework for audio quality validation
+- [x] **Text Size Limits** - Intelligent 50k char / 8k word limits with user guidance
+- [x] **Connection Status Indicator** - Real-time visual feedback in widget
+- [x] **Lucide Icons** - Bundled icon library for consistent UI
+- [x] **Accessibility** - Full `prefers-reduced-motion` support
 
 ## 🚀 Setup Steps
 
@@ -68,13 +72,40 @@ cd backend
 ./start_server.sh     # HTTP version (legacy)
 ```
 
-### 3. Start Development
+### 3. Environment Configuration (Optional)
 
-The extension structure is already created with starter files. You'll need to:
+Reader Buddy now supports configuration via environment variables. Copy the example file and customize as needed:
 
-1. Implement the core functionality in the JavaScript files
-2. Start the backend server
-3. Load the extension in Chrome
+```bash
+# Copy the example environment file
+cp .env.example .env
+
+# Edit the .env file to customize settings
+nano .env  # or use your preferred editor
+```
+
+Key configuration options:
+- **Backend URLs**: Customize server endpoints (default: localhost:8000/8001)
+- **WebSocket Settings**: Reconnection delays, max attempts
+- **Text Limits**: Maximum text size for processing
+- **Performance**: Update intervals for progress tracking
+- **UI Settings**: Default voice, speed, volume, z-index
+
+### 4. Load Extension in Chrome
+
+1. Open Chrome and navigate to `chrome://extensions/`
+2. Enable "Developer mode" (toggle in top right)
+3. Click "Load unpacked"
+4. Select the `extension` directory from this project
+5. The Reader Buddy icon should appear in your toolbar
+
+### 5. Start Using Reader Buddy
+
+1. Ensure the backend server is running (see Quick Start above)
+2. Navigate to any webpage with text content
+3. Select text you want to hear
+4. Click the Reader Buddy icon or use the floating widget
+5. The connection status indicator will show if backend is connected
 
 ## 📁 Project Structure
 
@@ -82,6 +113,8 @@ The extension structure is already created with starter files. You'll need to:
 reader-buddy/
 ├── README.md                 # This file
 ├── How-to-use.md            # End-user documentation
+├── .env.example             # Environment configuration template
+├── FIXES_SUMMARY.md         # Summary of all bug fixes and improvements
 ├── backend/                  # Python Flask server
 │   ├── requirements.txt      # Python dependencies
 │   ├── server.py            # HTTP Flask server with Kokoro TTS
@@ -99,6 +132,8 @@ reader-buddy/
 │   │   ├── popup.css       # Popup styles
 │   │   └── content.css     # Content script styles
 │   ├── js/                 # JavaScript files
+│   │   ├── icons/                     # Icon library
+│   │   │   └── lucide-icons.js        # Bundled lucide icons
 │   │   ├── background.js              # HTTP service worker
 │   │   ├── background_ws.js           # WebSocket service worker
 │   │   ├── background_streaming.js    # Streaming service worker (recommended)
@@ -188,19 +223,32 @@ reader-buddy/
 ## 🐛 Common Issues & Solutions
 
 1. **Backend Connection Failed**
-   - Ensure Flask server is running on http://localhost:8000
-   - Check CORS settings in server.py
-   - Verify host_permissions in manifest.json
+   - Check the connection status indicator in the widget (wifi icon)
+   - Ensure Flask server is running: `cd backend && ./start_streaming.sh`
+   - The extension will automatically retry with exponential backoff
+   - After 10 failed attempts, restart the server and reload the page
 
 2. **No Audio Output**
    - First run downloads Kokoro model (~82MB)
    - Check Python console for errors
    - Ensure espeak-ng is installed
+   - Try selecting smaller text portions if large texts fail
 
 3. **Extension Not Working**
    - Check Chrome DevTools console for errors
    - Verify all file paths in manifest.json
    - Ensure content scripts are injected
+   - Check if other extensions are interfering
+
+4. **Text Too Large Error**
+   - Maximum supported: 50,000 characters or 8,000 words
+   - Select smaller portions of text
+   - The extension will show a helpful error message
+
+5. **Performance Issues**
+   - The extension respects `prefers-reduced-motion` settings
+   - Update intervals are optimized for performance
+   - Try disabling crossfading if audio stutters
 
 ## 📚 Resources
 
@@ -246,11 +294,34 @@ reader-buddy/
 - [ ] Reading history
 - [ ] Bookmarks within audio
 
+## 🆕 Recent Improvements (Latest Update)
+
+1. **Robust Connection Management**
+   - Exponential backoff with jitter for WebSocket reconnection
+   - Maximum retry attempts with user notification
+   - Real-time connection status indicator
+
+2. **Performance & Accessibility**
+   - Optimized update intervals (100ms → 250ms)
+   - Full `prefers-reduced-motion` support
+   - Reduced z-index values for better compatibility
+
+3. **User Experience**
+   - Actionable error messages with troubleshooting steps
+   - Text size limits with clear guidance
+   - Bundled lucide-icons for consistent UI
+
+4. **Configuration**
+   - Added `.env.example` for easy customization
+   - All major settings are now configurable
+
+See `FIXES_SUMMARY.md` for complete details.
+
 ## 🚢 Next Steps
 
-1. Add voice/speed selection UI to popup.html
+1. Add voice/speed selection UI to popup.html ✅ (Already implemented)
 2. Implement keyboard shortcuts (Shift+Y)
-3. Add pause/resume functionality
+3. Add pause/resume functionality ✅ (Already implemented)
 4. Create options page for advanced settings
 5. Package extension for Chrome Web Store
 

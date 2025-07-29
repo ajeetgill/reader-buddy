@@ -1,6 +1,14 @@
 // Text Highlighter Module for Reader Buddy
 // Handles word-level text wrapping, highlighting, and interactive navigation
 
+// Configuration for text processing limits
+const TEXT_LIMITS = {
+  maxCharacters: 50000,      // Maximum characters to process
+  maxWords: 8000,           // Maximum words to process
+  warningThreshold: 25000,  // Show warning above this character count
+  chunkSize: 10000          // Process text in chunks of this size
+};
+
 class TextHighlighter {
   constructor() {
     this.highlightedElements = new Map(); // Maps word IDs to DOM elements
@@ -13,6 +21,7 @@ class TextHighlighter {
     this.clickHandlers = new Set();
     this.selectedRange = null;
     this.debug = true; // Enable debug logging
+    this.isLargeText = false; // Flag for handling large texts
   }
 
   // Initialize highlighting for selected text
@@ -30,15 +39,26 @@ class TextHighlighter {
     const textLength = selectedText.length;
     const wordCount = selectedText.split(/\s+/).length;
     
-    // For very large texts, warn and potentially limit processing
-    if (textLength > 50000 || wordCount > 8000) {
-      console.warn(`Large text detected (${wordCount} words, ${textLength} chars). Performance may be affected.`);
+    // Check if text exceeds limits
+    if (textLength > TEXT_LIMITS.maxCharacters || wordCount > TEXT_LIMITS.maxWords) {
+      console.error(`Text too large for processing: ${wordCount} words, ${textLength} characters`);
+      console.error(`Maximum allowed: ${TEXT_LIMITS.maxWords} words or ${TEXT_LIMITS.maxCharacters} characters`);
       
-      // For extremely large texts, consider truncating or asking user
-      if (textLength > 100000) {
-        console.warn('Text too large for optimal highlighting. Consider selecting a smaller portion.');
-        return false;
+      // Notify user about the limitation
+      if (typeof chrome !== 'undefined' && chrome.runtime) {
+        chrome.runtime.sendMessage({
+          action: 'showError',
+          message: `Selected text is too large (${wordCount} words). Please select a smaller portion (max ${TEXT_LIMITS.maxWords} words).`
+        });
       }
+      
+      return false;
+    }
+    
+    // Warn for large texts approaching limits
+    if (textLength > TEXT_LIMITS.warningThreshold) {
+      console.warn(`Large text detected (${wordCount} words, ${textLength} chars). Performance may be affected.`);
+      this.isLargeText = true;
     }
 
     // Get the current selection range

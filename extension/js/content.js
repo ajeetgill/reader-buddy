@@ -41,6 +41,7 @@ let isHighlightingEnabled = true; // Enable by default
 let currentPlayingContainer = null;
 let isStreamingMode = false;
 let progressOverlay = null;
+let isBackendConnected = false; // Track backend connection status
 
 // Performance monitoring
 let performanceStats = {
@@ -106,31 +107,34 @@ function createFloatingWidget(x, y) {
     floatingWidget.style.top = `${viewportY}px`;
   }
   
+  // Use lucide icons if available
+  const icons = window.lucideIcons || {
+    createIconElement: (name, attrs) => {
+      console.warn(`Lucide icons not loaded, using placeholder for ${name}`);
+      return '<svg width="24" height="24"></svg>';
+    }
+  };
+  
   floatingWidget.innerHTML = `
     <div class="widget-header">
       <div class="widget-drag-handle">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-          <circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/>
-          <circle cx="5" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="5" cy="19" r="2"/>
-          <circle cx="19" cy="5" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="19" cy="19" r="2"/>
-        </svg>
+        ${icons.createIconElement('gripVertical', { size: 16 })}
       </div>
       <span class="widget-title">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: middle; margin-right: 6px;">
-          <path d="M12 2L2 7v10c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-10-5z"/>
-          <path d="M9 12l2 2 4-4"/>
-        </svg>
+        ${icons.createIconElement('shieldCheck', { size: 20, style: 'vertical-align: middle; margin-right: 6px;' })}
         Reader Buddy
       </span>
+      <span class="connection-status" title="Connection status">
+        ${isBackendConnected ? 
+          icons.createIconElement('wifi', { size: 16, class: 'connection-icon' }) :
+          icons.createIconElement('wifiOff', { size: 16, class: 'connection-icon' })
+        }
+      </span>
       <button class="widget-minimize" aria-label="Minimize">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <line x1="5" y1="12" x2="19" y2="12"/>
-        </svg>
+        ${icons.createIconElement('minus', { size: 16 })}
       </button>
       <button class="widget-close" aria-label="Close">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-        </svg>
+        ${icons.createIconElement('x', { size: 16 })}
       </button>
     </div>
     
@@ -138,41 +142,24 @@ function createFloatingWidget(x, y) {
       <!-- Audio controls -->
       <div class="audio-controls">
         <button class="control-btn btn-skip-back" aria-label="Skip backward 5 seconds">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polygon points="19,20 9,12 19,4"/>
-            <line x1="5" y1="19" x2="5" y2="5"/>
-          </svg>
+          ${icons.createIconElement('skipBack', { size: 20 })}
         </button>
         <button class="control-btn btn-play-pause" aria-label="Play">
           <span class="play-icon">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
-              <polygon points="5,3 19,12 5,21"/>
-            </svg>
+            ${icons.createIconElement('play', { size: 24 })}
           </span>
           <span class="pause-icon" style="display: none;">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
-              <rect x="6" y="4" width="4" height="16"/>
-              <rect x="14" y="4" width="4" height="16"/>
-            </svg>
+            ${icons.createIconElement('pause', { size: 24 })}
           </span>
           <span class="loading-icon" style="display: none;">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M21 12a9 9 0 11-6.219-8.56">
-                <animateTransform attributeName="transform" type="rotate" values="0 12 12;360 12 12" dur="1s" repeatCount="indefinite"/>
-              </path>
-            </svg>
+            ${icons.createIconElement('loader', { size: 24, class: 'lucide-spin' })}
           </span>
         </button>
         <button class="control-btn btn-stop" aria-label="Stop">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-            <rect x="6" y="6" width="12" height="12"/>
-          </svg>
+          ${icons.createIconElement('square', { size: 20 })}
         </button>
         <button class="control-btn btn-skip-forward" aria-label="Skip forward 5 seconds">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polygon points="5,4 15,12 5,20"/>
-            <line x1="19" y1="5" x2="19" y2="19"/>
-          </svg>
+          ${icons.createIconElement('skipForward', { size: 20 })}
         </button>
       </div>
       
@@ -231,45 +218,27 @@ function createFloatingWidget(x, y) {
     
     <div class="widget-minimized" style="display: none;">
       <div class="widget-drag-handle-mini">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-          <circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/>
-        </svg>
+        ${icons.createIconElement('moreHorizontal', { size: 12 })}
       </div>
       <button class="btn-expand" aria-label="Expand">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polyline points="15,3 21,3 21,9"/><polyline points="9,21 3,21 3,15"/>
-          <line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>
-        </svg>
+        ${icons.createIconElement('maximize2', { size: 16 })}
       </button>
       <button class="btn-play-pause-mini" aria-label="Play">
         <span class="play-icon">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-            <polygon points="5,3 19,12 5,21"/>
-          </svg>
+          ${icons.createIconElement('play', { size: 16 })}
         </span>
         <span class="pause-icon" style="display: none;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-            <rect x="6" y="4" width="4" height="16"/>
-            <rect x="14" y="4" width="4" height="16"/>
-          </svg>
+          ${icons.createIconElement('pause', { size: 16 })}
         </span>
         <span class="loading-icon" style="display: none;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M21 12a9 9 0 11-6.219-8.56">
-              <animateTransform attributeName="transform" type="rotate" values="0 12 12;360 12 12" dur="1s" repeatCount="indefinite"/>
-            </path>
-          </svg>
+          ${icons.createIconElement('loader', { size: 16, class: 'lucide-spin' })}
         </span>
       </button>
       <button class="btn-stop-mini" aria-label="Stop">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-          <rect x="6" y="6" width="12" height="12"/>
-        </svg>
+        ${icons.createIconElement('square', { size: 16 })}
       </button>
       <button class="btn-close-mini" aria-label="Close">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-        </svg>
+        ${icons.createIconElement('x', { size: 16 })}
       </button>
     </div>
   `;
@@ -448,6 +417,17 @@ function setupWidgetEventListeners() {
   
   // Keyboard shortcuts (local to widget)
   floatingWidget.addEventListener('keydown', handleWidgetKeyboard);
+  
+  // Check backend connection status
+  chrome.runtime.sendMessage({ action: 'checkBackend' }, (response) => {
+    if (chrome.runtime.lastError) {
+      updateConnectionStatus(false);
+    } else if (response && response.isRunning) {
+      updateConnectionStatus(true);
+    } else {
+      updateConnectionStatus(false);
+    }
+  });
 }
 
 // Remove floating widget
@@ -687,6 +667,17 @@ function playSelectedText() {
     return;
   }
   
+  // Check text size limits
+  const textLength = textToRead.length;
+  const wordCount = textToRead.split(/\s+/).length;
+  const MAX_TEXT_LENGTH = 50000;
+  const MAX_WORD_COUNT = 8000;
+  
+  if (textLength > MAX_TEXT_LENGTH || wordCount > MAX_WORD_COUNT) {
+    showError(`Selected text is too large (${wordCount} words). Please select a smaller portion (max ${MAX_WORD_COUNT} words).`);
+    return;
+  }
+  
   // Set loading state
   setAudioState(AudioState.LOADING);
   showStatus('Generating speech...');
@@ -779,7 +770,7 @@ function playSelectedText() {
       // Only show error and cleanup if we're sure it's a real failure
       if (chrome.runtime.lastError.message && 
           chrome.runtime.lastError.message.includes('Could not establish connection')) {
-        showError('Failed to communicate with extension. Please reload the page.');
+        showError('Failed to communicate with extension. Please:\n1. Reload the page (Ctrl/Cmd + R)\n2. If the issue persists, disable and re-enable the extension\n3. Check if other extensions are interfering.');
         hideStatus();
         cleanupHighlighting();
       }
@@ -880,7 +871,7 @@ function pauseAudio() {
     }
   } catch (error) {
     console.error('[Reader Buddy] Error pausing audio:', error);
-    showError('Failed to pause audio');
+    showError('Failed to pause audio. The audio stream may have been interrupted. Try stopping and restarting.');
     audioState = AudioState.STOPPED;
     updatePlayPauseButton();
   }
@@ -930,7 +921,7 @@ function resumeAudio() {
         console.log('[Reader Buddy] Audio resumed');
       }).catch(error => {
         console.error('[Reader Buddy] Resume failed:', error);
-        showError('Failed to resume audio');
+        showError('Failed to resume audio. The audio session may have expired. Please select the text and try again.');
         audioState = AudioState.STOPPED;
         updatePlayPauseButton();
       });
@@ -940,7 +931,7 @@ function resumeAudio() {
     }
   } catch (error) {
     console.error('[Reader Buddy] Error resuming audio:', error);
-    showError('Failed to resume audio');
+    showError('Failed to resume audio. The audio session may have expired. Please select the text and try again.');
     audioState = AudioState.STOPPED;
     updatePlayPauseButton();
   }
@@ -1038,7 +1029,7 @@ function playAudio(audioUrl) {
   // Add error handling
   currentAudio.addEventListener('error', (e) => {
     console.error('Audio error:', e);
-    showError('Failed to play audio. Make sure the backend server is running.');
+    showError('Failed to play audio. Please ensure:\n1. The TTS server is running (start with: python server.py)\n2. The server is accessible at http://localhost:8000\n3. Check the browser console for detailed errors.');
     hideStatus();
     audioState = AudioState.STOPPED;
     updatePlayPauseButton();
@@ -1100,7 +1091,7 @@ function playAudio(audioUrl) {
   
   currentAudio.play().catch(error => {
     console.error('Playback failed:', error);
-    showError('Failed to play audio: ' + error.message);
+    showError(`Failed to play audio: ${error.message}\n\nTroubleshooting:\n1. Check if the TTS server is running\n2. Try selecting a smaller text portion\n3. Check browser console for details`);
     hideStatus();
     isPlaying = false;
     updatePlayPauseButton();
@@ -1128,7 +1119,7 @@ function playAudio(audioUrl) {
 // Start progress tracking
 function startProgressTracking() {
   clearInterval(progressInterval);
-  progressInterval = setInterval(updateProgress, 100);
+  progressInterval = setInterval(updateProgress, 250); // Optimized for better performance
 }
 
 // Update progress bar
@@ -1299,6 +1290,36 @@ function removeProgressOverlay() {
   }, 300);
 }
 
+// Update connection status indicator
+function updateConnectionStatus(connected) {
+  isBackendConnected = connected;
+  
+  if (floatingWidget) {
+    const statusElement = floatingWidget.querySelector('.connection-status');
+    const iconElement = floatingWidget.querySelector('.connection-icon');
+    
+    if (statusElement && iconElement) {
+      if (connected) {
+        statusElement.classList.add('connected');
+        statusElement.title = 'Connected to TTS server';
+        // Replace the icon content with wifi icon
+        const newIcon = window.lucideIcons ? 
+          window.lucideIcons.createIconElement('wifi', { size: 16, class: 'connection-icon' }) :
+          '<path d="M5 12.55a11 11 0 0 1 14.08 0"></path><path d="M1.42 9a16 16 0 0 1 21.16 0"></path><path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path><line x1="12" y1="20" x2="12.01" y2="20"></line>';
+        statusElement.innerHTML = newIcon;
+      } else {
+        statusElement.classList.remove('connected');
+        statusElement.title = 'Disconnected from TTS server';
+        // Replace the icon content with wifi-off icon
+        const newIcon = window.lucideIcons ?
+          window.lucideIcons.createIconElement('wifiOff', { size: 16, class: 'connection-icon' }) :
+          '<line x1="1" y1="1" x2="23" y2="23"></line><path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"></path><path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"></path><path d="M10.71 5.05A16 16 0 0 1 22.58 9"></path><path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"></path><path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path><line x1="12" y1="20" x2="12.01" y2="20"></line>';
+        statusElement.innerHTML = newIcon;
+      }
+    }
+  }
+}
+
 // Listen for messages from background script
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'streamStart') {
@@ -1318,8 +1339,16 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     sendResponse({ text: selectedText });
   } else if (request.action === 'connectionStatus') {
     // Handle connection status updates
+    updateConnectionStatus(request.connected);
+    
     if (!request.connected && floatingWidget) {
-      showError('Lost connection to TTS server. Trying to reconnect...');
+      showError('Lost connection to TTS server. Attempting to reconnect...\n\nIf this persists:\n1. Check if the server is still running\n2. Restart the server with: python server.py\n3. Reload this page');
+    }
+  } else if (request.action === 'connectionFailed') {
+    // Handle final connection failure
+    updateConnectionStatus(false);
+    if (request.maxAttemptsReached) {
+      showError('Failed to connect to TTS server after multiple attempts.\n\nPlease:\n1. Start the server with: python server.py\n2. Check that port 8001 is not blocked\n3. Reload this page after the server is running');
     }
   }
 });
@@ -1513,7 +1542,7 @@ function initializeHighlightingSystem() {
       (error) => {
         // onError
         console.error('[Reader Buddy] Streaming error:', error);
-        showError('Audio streaming error: ' + error.message);
+        showError(`Audio streaming error: ${error.message}\n\nThis may be due to:\n1. Server overload - try again in a moment\n2. Network issues - check your connection\n3. Large text size - try a smaller selection`);
       },
       (progress) => {
         // onProgress

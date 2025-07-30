@@ -16,6 +16,7 @@ class StreamingAudioPlayer {
     this.totalScheduledDuration = 0;
     this.currentVolume = 1.0;
     this.currentSpeed = 1.0;
+    this.initialDelay = 0.5; // Default 500ms initial delay (can be configured)
     
     // Callbacks
     this.onPlayCallback = null;
@@ -62,7 +63,7 @@ class StreamingAudioPlayer {
   }
 
   // Start streaming session
-  startStreaming(sampleRate = 24000) {
+  startStreaming(sampleRate = 24000, initialDelay = null) {
     this.cleanup();
     this.sampleRate = sampleRate;
     this.isStreaming = true;
@@ -70,6 +71,11 @@ class StreamingAudioPlayer {
     this.nextChunkTime = 0;
     this.totalSamples = 0;
     this.bufferedDuration = 0;
+    
+    // Set initial delay if provided
+    if (initialDelay !== null) {
+      this.initialDelay = initialDelay / 1000; // Convert ms to seconds
+    }
     
     // Resume audio context if suspended
     if (this.audioContext.state === 'suspended') {
@@ -145,7 +151,14 @@ class StreamingAudioPlayer {
     
     // Calculate when to start this chunk
     const currentTime = this.audioContext.currentTime;
-    const startTime = Math.max(currentTime + 0.1, this.nextChunkTime); // Small buffer
+    let startTime = Math.max(currentTime + 0.1, this.nextChunkTime); // Small buffer
+    
+    // Apply initial delay for the first chunk
+    if (chunkInfo.index === 0 && this.initialDelay > 0) {
+      startTime = Math.max(startTime, currentTime + this.initialDelay);
+      this.nextChunkTime = startTime; // Update nextChunkTime to include initial delay
+      console.log(`[StreamingAudioPlayer] Applying initial delay of ${this.initialDelay}s to first chunk`);
+    }
     
     let sourceInfo;
     
@@ -226,7 +239,8 @@ class StreamingAudioPlayer {
     // Start fresh playback
     this.isPlaying = true;
     this.isPaused = false;
-    this.startTime = this.audioContext.currentTime;
+    // Adjust start time to account for initial delay
+    this.startTime = this.audioContext.currentTime + (this.chunks.length > 0 && this.chunks[0].index === 0 ? this.initialDelay : 0);
     this.startProgressTracking();
     
     if (this.onPlayCallback) {
@@ -414,10 +428,10 @@ class StreamingAudioPlayer {
     if (!this.isPlaying) return 0;
     
     if (this.isPaused) {
-      return (this.pauseTime - this.startTime) * this.currentSpeed;
+      return Math.max(0, (this.pauseTime - this.startTime) * this.currentSpeed);
     }
     
-    return (this.audioContext.currentTime - this.startTime) * this.currentSpeed;
+    return Math.max(0, (this.audioContext.currentTime - this.startTime) * this.currentSpeed);
   }
 
   // Get total duration
@@ -490,6 +504,12 @@ class StreamingAudioPlayer {
     this.onEndedCallback = onEnded;
     this.onErrorCallback = onError;
     this.onProgressCallback = onProgress;
+  }
+  
+  // Set initial playback delay
+  setInitialDelay(delayMs) {
+    this.initialDelay = delayMs / 1000; // Convert to seconds
+    console.log(`[StreamingAudioPlayer] Initial delay set to ${delayMs}ms`);
   }
 
   // Clean up resources

@@ -37,6 +37,8 @@ let simpleTextSync = null; // New simple sync system
 let paragraphDetector = null;
 let visualFeedbackManager = null;
 let streamingPlayer = null;
+let audioCache = null; // Audio cache manager
+let currentStreamCache = null; // Current stream cache accumulator
 let isHighlightingEnabled = true; // Enable by default
 let currentPlayingContainer = null;
 let isStreamingMode = false;
@@ -55,7 +57,8 @@ let userPreferences = {
   volume: 1.0,
   theme: 'auto',
   position: null,
-  crossfadingEnabled: true
+  crossfadingEnabled: true,
+  initialPlaybackDelay: 500 // Default 500ms initial delay
 };
 
 // Load user preferences
@@ -120,99 +123,157 @@ function createFloatingWidget(x, y) {
       <div class="widget-drag-handle">
         ${icons.createIconElement('gripVertical', { size: 16 })}
       </div>
-      <span class="widget-title">
-        ${icons.createIconElement('shieldCheck', { size: 20, style: 'vertical-align: middle; margin-right: 6px;' })}
-        Reader Buddy
-      </span>
-      <span class="connection-status" title="Connection status">
-        ${isBackendConnected ? 
-          icons.createIconElement('wifi', { size: 16, class: 'connection-icon' }) :
-          icons.createIconElement('wifiOff', { size: 16, class: 'connection-icon' })
-        }
-      </span>
-      <button class="widget-minimize" aria-label="Minimize">
-        ${icons.createIconElement('minus', { size: 16 })}
-      </button>
-      <button class="widget-close" aria-label="Close">
-        ${icons.createIconElement('x', { size: 16 })}
-      </button>
+      <span class="widget-title">Reader Buddy</span>
+      <div class="widget-header-actions">
+        <span class="connection-status ${isBackendConnected ? 'connected' : ''}" title="${isBackendConnected ? 'Connected' : 'Disconnected'}">
+          ${icons.createIconElement(isBackendConnected ? 'wifi' : 'wifiOff', { size: 16 })}
+        </span>
+        <button class="widget-settings" aria-label="Settings" title="Settings">
+          ${icons.createIconElement('settings', { size: 16 })}
+        </button>
+        <button class="widget-minimize" aria-label="Minimize" title="Minimize">
+          ${icons.createIconElement('minus', { size: 16 })}
+        </button>
+        <button class="widget-close" aria-label="Close" title="Close">
+          ${icons.createIconElement('x', { size: 16 })}
+        </button>
+      </div>
     </div>
     
     <div class="widget-content">
-      <!-- Audio controls -->
-      <div class="audio-controls">
-        <button class="control-btn btn-skip-back" aria-label="Skip backward 5 seconds">
-          ${icons.createIconElement('skipBack', { size: 20 })}
-        </button>
-        <button class="control-btn btn-play-pause" aria-label="Play">
-          <span class="play-icon">
-            ${icons.createIconElement('play', { size: 24 })}
-          </span>
-          <span class="pause-icon" style="display: none;">
-            ${icons.createIconElement('pause', { size: 24 })}
-          </span>
-          <span class="loading-icon" style="display: none;">
-            ${icons.createIconElement('loader', { size: 24, class: 'lucide-spin' })}
-          </span>
-        </button>
-        <button class="control-btn btn-stop" aria-label="Stop">
-          ${icons.createIconElement('square', { size: 20 })}
-        </button>
-        <button class="control-btn btn-skip-forward" aria-label="Skip forward 5 seconds">
-          ${icons.createIconElement('skipForward', { size: 20 })}
-        </button>
-      </div>
-      
-      <!-- Progress bar -->
-      <div class="progress-container">
-        <span class="time-current">0:00</span>
-        <div class="progress-bar" role="slider" aria-label="Playback progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-          <div class="progress-fill"></div>
-          <div class="progress-handle"></div>
+      <!-- Primary controls section (always visible) -->
+      <div class="primary-controls">
+        <div class="playback-controls">
+          <button class="control-btn btn-skip-back" aria-label="Skip backward 5 seconds" title="Skip -5s">
+            ${icons.createIconElement('skipBack', { size: 18 })}
+          </button>
+          <button class="control-btn btn-play-pause primary" aria-label="Play">
+            <span class="play-icon">
+              ${icons.createIconElement('play', { size: 28 })}
+            </span>
+            <span class="pause-icon" style="display: none;">
+              ${icons.createIconElement('pause', { size: 28 })}
+            </span>
+            <span class="loading-icon" style="display: none;">
+              ${icons.createIconElement('loader', { size: 28, class: 'lucide-spin' })}
+            </span>
+          </button>
+          <button class="control-btn btn-skip-forward" aria-label="Skip forward 5 seconds" title="Skip +5s">
+            ${icons.createIconElement('skipForward', { size: 18 })}
+          </button>
+          <button class="control-btn btn-stop" aria-label="Stop" title="Stop">
+            ${icons.createIconElement('square', { size: 18 })}
+          </button>
         </div>
-        <span class="time-duration">0:00</span>
+        
+        <!-- Volume control (always visible) -->
+        <div class="volume-control-compact">
+          <button class="volume-icon" aria-label="Volume">
+            ${icons.createIconElement('volume2', { size: 18 })}
+          </button>
+          <input type="range" class="volume-slider-compact" min="0" max="1" step="0.05" value="${currentVolume}" aria-label="Volume"/>
+        </div>
       </div>
       
-      <!-- Speed control -->
-      <div class="control-group">
-        <label for="speed-control">Speed:</label>
-        <input type="range" id="speed-control" class="speed-slider" min="0.5" max="4" step="0.25" value="${currentSpeed}" aria-label="Playback speed"/>
-        <span class="speed-value">${currentSpeed}x</span>
+      <!-- Progress bar (visible when playing) -->
+      <div class="progress-section" style="display: none;">
+        <div class="progress-container">
+          <div class="progress-bar" role="slider" aria-label="Playback progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div class="progress-fill"></div>
+            <div class="progress-handle"></div>
+          </div>
+        </div>
+        <div class="progress-time">
+          <span class="time-current">0:00</span>
+          <span class="time-separator">/</span>
+          <span class="time-duration">0:00</span>
+        </div>
       </div>
       
-      <!-- Volume control -->
-      <div class="control-group">
-        <label for="volume-control">Volume:</label>
-        <input type="range" id="volume-control" class="volume-slider" min="0" max="1" step="0.1" value="${currentVolume}" aria-label="Volume"/>
-        <span class="volume-value">${Math.round(currentVolume * 100)}%</span>
-      </div>
-      
-      <!-- Voice selection -->
-      <div class="control-group">
-        <label for="voice-select">Voice:</label>
-        <select id="voice-select" class="voice-dropdown" aria-label="Voice selection">
-          <option value="af_bella">Bella (American Female)</option>
-          <option value="af_nicole">Nicole (American Female)</option>
-          <option value="af_sarah">Sarah (American Female)</option>
-          <option value="af_sky">Sky (American Female)</option>
-          <option value="am_adam">Adam (American Male)</option>
-          <option value="am_michael">Michael (American Male)</option>
-          <option value="bf_emma">Emma (British Female)</option>
-          <option value="bf_isabella">Isabella (British Female)</option>
-          <option value="bm_george">George (British Male)</option>
-          <option value="bm_lewis">Lewis (British Male)</option>
-          <option value="af_heart">Heart (American Female)</option>
-        </select>
-      </div>
-      
-      <!-- Crossfading toggle -->
-      <div class="control-group checkbox-group">
-        <label class="checkbox-label">
-          <input type="checkbox" id="crossfading-toggle" ${userPreferences.crossfadingEnabled ? 'checked' : ''} aria-label="Enable smooth audio crossfading"/>
-          <span class="checkbox-custom"></span>
-          <span class="checkbox-text">Smooth Crossfading</span>
-          <span class="checkbox-hint">Eliminates audio gaps between chunks</span>
-        </label>
+      <!-- Settings panel (hidden by default) -->
+      <div class="settings-panel" style="display: none;">
+        <!-- Playback settings section -->
+        <div class="settings-section">
+          <button class="section-header" data-section="playback">
+            <span class="section-icon">${icons.createIconElement('play', { size: 16 })}</span>
+            <span class="section-title">Playback</span>
+            <span class="section-arrow">${icons.createIconElement('chevronDown', { size: 16, class: 'section-arrow-icon' })}</span>
+          </button>
+          <div class="section-content" id="playback-section">
+            <!-- Speed control -->
+            <div class="control-row">
+              <label for="speed-control" class="control-label">Speed</label>
+              <div class="control-input">
+                <input type="range" id="speed-control" class="speed-slider" min="0.5" max="4" step="0.25" value="${currentSpeed}" aria-label="Playback speed"/>
+                <span class="speed-value">${currentSpeed}x</span>
+              </div>
+            </div>
+            
+            <!-- Voice selection -->
+            <div class="control-row">
+              <label for="voice-select" class="control-label">Voice</label>
+              <select id="voice-select" class="voice-dropdown" aria-label="Voice selection">
+                <option value="af_bella">Bella (American Female)</option>
+                <option value="af_nicole">Nicole (American Female)</option>
+                <option value="af_sarah">Sarah (American Female)</option>
+                <option value="af_sky">Sky (American Female)</option>
+                <option value="am_adam">Adam (American Male)</option>
+                <option value="am_michael">Michael (American Male)</option>
+                <option value="bf_emma">Emma (British Female)</option>
+                <option value="bf_isabella">Isabella (British Female)</option>
+                <option value="bm_george">George (British Male)</option>
+                <option value="bm_lewis">Lewis (British Male)</option>
+                <option value="af_heart">Heart (American Female)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        
+        <!-- Advanced settings section -->
+        <div class="settings-section">
+          <button class="section-header" data-section="advanced">
+            <span class="section-icon">${icons.createIconElement('settings2', { size: 16 })}</span>
+            <span class="section-title">Advanced</span>
+            <span class="section-arrow">${icons.createIconElement('chevronDown', { size: 16, class: 'section-arrow-icon' })}</span>
+          </button>
+          <div class="section-content collapsed" id="advanced-section">
+            <!-- Crossfading toggle -->
+            <div class="control-row">
+              <label class="checkbox-label">
+                <input type="checkbox" id="crossfading-toggle" ${userPreferences.crossfadingEnabled ? 'checked' : ''} aria-label="Enable smooth audio crossfading"/>
+                <span class="checkbox-custom"></span>
+                <div class="checkbox-text-group">
+                  <span class="checkbox-text">Smooth Crossfading</span>
+                  <span class="checkbox-hint">Eliminates audio gaps</span>
+                </div>
+              </label>
+            </div>
+            
+            <!-- Initial delay -->
+            <div class="control-row">
+              <label for="initial-delay-select" class="control-label">Initial Delay</label>
+              <select id="initial-delay-select" class="control-select" aria-label="Select initial playback delay">
+                <option value="0" ${userPreferences.initialPlaybackDelay === 0 ? 'selected' : ''}>None</option>
+                <option value="250" ${userPreferences.initialPlaybackDelay === 250 ? 'selected' : ''}>250ms</option>
+                <option value="500" ${userPreferences.initialPlaybackDelay === 500 ? 'selected' : ''}>500ms</option>
+                <option value="750" ${userPreferences.initialPlaybackDelay === 750 ? 'selected' : ''}>750ms</option>
+                <option value="1000" ${userPreferences.initialPlaybackDelay === 1000 ? 'selected' : ''}>1 second</option>
+              </select>
+            </div>
+            
+            <!-- Cache management -->
+            <div class="control-row cache-row">
+              <div class="cache-info">
+                <span class="control-label">Audio Cache</span>
+                <span id="cache-size" class="cache-size">Calculating...</span>
+              </div>
+              <button id="clear-cache-btn" class="clear-cache-btn">
+                ${icons.createIconElement('trash2', { size: 14 })}
+                Clear
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
     
@@ -268,7 +329,7 @@ function setupWidgetEventListeners() {
   if (widgetHeader) {
     widgetHeader.addEventListener('mousedown', (e) => {
       // Don't start dragging if clicking on buttons
-      if (e.target.closest('.widget-minimize') || e.target.closest('.widget-close')) {
+      if (e.target.closest('.widget-minimize') || e.target.closest('.widget-close') || e.target.closest('.widget-settings')) {
         return;
       }
       startDragging(e);
@@ -287,6 +348,10 @@ function setupWidgetEventListeners() {
   
   const minimizeBtn = floatingWidget.querySelector('.widget-minimize');
   if (minimizeBtn) minimizeBtn.addEventListener('click', toggleMinimize);
+  
+  // Settings button
+  const settingsBtn = floatingWidget.querySelector('.widget-settings');
+  if (settingsBtn) settingsBtn.addEventListener('click', toggleSettings);
   
   const expandBtn = floatingWidget.querySelector('.btn-expand');
   if (expandBtn) expandBtn.addEventListener('click', toggleMinimize);
@@ -403,6 +468,76 @@ function setupWidgetEventListeners() {
     });
   }
   
+  // Initial delay select
+  const initialDelaySelect = floatingWidget.querySelector('#initial-delay-select');
+  if (initialDelaySelect) {
+    initialDelaySelect.addEventListener('change', (e) => {
+      userPreferences.initialPlaybackDelay = parseInt(e.target.value);
+      
+      // Apply initial delay setting to streaming player
+      if (streamingPlayer && streamingPlayer.setInitialDelay) {
+        streamingPlayer.setInitialDelay(userPreferences.initialPlaybackDelay);
+        console.log(`[Content] Initial playback delay set to ${userPreferences.initialPlaybackDelay}ms`);
+      }
+      
+      savePreferences();
+    });
+  }
+  
+  // Cache management
+  const clearCacheBtn = floatingWidget.querySelector('#clear-cache-btn');
+  if (clearCacheBtn) {
+    clearCacheBtn.addEventListener('click', async () => {
+      if (audioCache) {
+        try {
+          await audioCache.clearAll();
+          showStatus('Audio cache cleared');
+          updateCacheSize();
+        } catch (error) {
+          console.error('[Reader Buddy] Failed to clear cache:', error);
+          showError('Failed to clear cache');
+        }
+      }
+    });
+  }
+  
+  // Update cache size display
+  updateCacheSize();
+  
+  // Collapsible sections
+  const sectionHeaders = floatingWidget.querySelectorAll('.section-header');
+  sectionHeaders.forEach(header => {
+    header.addEventListener('click', () => {
+      const section = header.dataset.section;
+      const content = floatingWidget.querySelector(`#${section}-section`);
+      const arrow = header.querySelector('.section-arrow-icon');
+      
+      if (content) {
+        content.classList.toggle('collapsed');
+        arrow.classList.toggle('rotated');
+      }
+    });
+  });
+  
+  // Volume control in primary section
+  const volumeSliderCompact = floatingWidget.querySelector('.volume-slider-compact');
+  if (volumeSliderCompact) {
+    volumeSliderCompact.addEventListener('input', (e) => {
+      currentVolume = parseFloat(e.target.value);
+      userPreferences.volume = currentVolume;
+      
+      if (currentAudio) {
+        currentAudio.volume = currentVolume;
+      }
+      
+      if (isStreamingMode && streamingPlayer) {
+        streamingPlayer.setVolume(currentVolume);
+      }
+      
+      savePreferences();
+    });
+  }
+  
   // Progress bar interaction
   const progressBar = floatingWidget.querySelector('.progress-bar');
   if (progressBar) {
@@ -473,6 +608,37 @@ function toggleMinimize() {
       minimized.style.display = 'none';
       header.style.display = 'flex';
       floatingWidget.classList.remove('minimized');
+    }
+  }
+}
+
+// Toggle settings panel visibility
+function toggleSettings() {
+  if (!floatingWidget) return;
+  
+  const settingsPanel = floatingWidget.querySelector('.settings-panel');
+  const settingsBtn = floatingWidget.querySelector('.widget-settings');
+  const progressSection = floatingWidget.querySelector('.progress-section');
+  
+  if (!settingsPanel || !settingsBtn) return;
+  
+  // Toggle the settings panel
+  const isExpanded = settingsPanel.style.display !== 'none';
+  
+  if (isExpanded) {
+    settingsPanel.style.display = 'none';
+    settingsPanel.classList.remove('expanded');
+    settingsBtn.classList.remove('active');
+  } else {
+    settingsPanel.style.display = 'block';
+    // Force a reflow to ensure the transition works
+    settingsPanel.offsetHeight;
+    settingsPanel.classList.add('expanded');
+    settingsBtn.classList.add('active');
+    
+    // Show progress section if audio is playing
+    if (progressSection && (isPlaying || isLoading)) {
+      progressSection.style.display = 'flex';
     }
   }
 }
@@ -659,8 +825,129 @@ function togglePlayPause() {
   }
 }
 
+// Initialize simple text sync for highlighting
+function initializeSimpleTextSync(textToRead) {
+  if (!simpleTextSync || !textToRead.trim()) {
+    return false;
+  }
+  
+  const startTime = performance.now();
+  const wordCount = textToRead.split(/\s+/).length;
+  
+  console.log('[Reader Buddy] Initializing simple text sync...');
+  console.log(`[Reader Buddy] Text length: ${textToRead.length}, Word count: ${wordCount}`);
+  
+  try {
+    // Find the container for the selected text
+    const selection = window.getSelection();
+    let container = null;
+    
+    if (selection.rangeCount > 0) {
+      const range = selection.getRangeAt(0);
+      container = range.commonAncestorContainer;
+      if (container.nodeType === Node.TEXT_NODE) {
+        container = container.parentElement;
+      }
+    }
+    
+    if (container) {
+      const success = simpleTextSync.initialize(textToRead, container);
+      if (success) {
+        isHighlightingEnabled = true;
+        currentPlayingContainer = container;
+        
+        // Set up progress callback
+        simpleTextSync.onProgress((progress) => {
+          console.log(`[Reader Buddy] Sync progress:`, progress);
+          // Update progress bar if visible
+          if (floatingWidget) {
+            const progressBar = floatingWidget.querySelector('.progress-fill');
+            if (progressBar) {
+              progressBar.style.width = `${progress.progress}%`;
+            }
+            const currentTimeSpan = floatingWidget.querySelector('.time-current');
+            if (currentTimeSpan) {
+              currentTimeSpan.textContent = formatTime(progress.elapsed);
+            }
+          }
+        });
+        
+        // Track performance
+        const endTime = performance.now();
+        performanceStats.highlightingTime = endTime - startTime;
+        performanceStats.wordCount = wordCount;
+        performanceStats.lastUpdate = Date.now();
+        
+        console.log(`[Reader Buddy] Simple sync initialized successfully:`, {
+          time: `${performanceStats.highlightingTime.toFixed(2)}ms`,
+          sentences: simpleTextSync.getState().sentences
+        });
+        
+        return true;
+      } else {
+        console.warn('[Reader Buddy] Simple sync initialization failed');
+      }
+    } else {
+      console.warn('[Reader Buddy] No container found for selected text');
+    }
+  } catch (error) {
+    console.error('[Reader Buddy] Error initializing simple text sync:', error);
+  }
+  
+  return false;
+}
+
+// Play cached audio
+async function playCachedAudio(cachedData) {
+  // Set state
+  setAudioState(AudioState.LOADING);
+  showStatus('Loading cached audio...');
+  
+  // Initialize streaming components if needed
+  initializeStreamingComponents();
+  
+  // Convert cached data to streaming format
+  const streamingData = cachedData.toStreamingFormat();
+  
+  // Start streaming player with cached data
+  streamingPlayer.startStreaming(streamingData.sampleRate || 24000, userPreferences.initialPlaybackDelay);
+  
+  // Feed chunks to player
+  for (let i = 0; i < streamingData.chunks.length; i++) {
+    const chunk = streamingData.chunks[i];
+    // Convert ArrayBuffer back to base64 for compatibility with existing player
+    const uint8Array = new Uint8Array(chunk.buffer);
+    const binaryString = uint8Array.reduce((acc, byte) => acc + String.fromCharCode(byte), '');
+    const base64 = btoa(binaryString);
+    
+    await streamingPlayer.addChunk(base64, i, i === streamingData.chunks.length - 1);
+  }
+  
+  // End streaming
+  streamingPlayer.endStreaming();
+  
+  // Set streaming mode
+  isStreamingMode = true;
+  setAudioState(AudioState.PLAYING);
+  
+  // Initialize text sync if enabled
+  if (isHighlightingEnabled && selectedTextCache && simpleTextSync) {
+    const success = initializeSimpleTextSync(selectedTextCache);
+    if (success) {
+      simpleTextSync.start(currentSpeed, userPreferences.initialPlaybackDelay);
+      
+      if (currentPlayingContainer) {
+        currentPlayingContainer.classList.add('rb-playing');
+      }
+    }
+  }
+  
+  hideStatus();
+  console.log('[Reader Buddy] Cached audio playback started');
+}
+
 // Play selected text
-function playSelectedText() {
+async function playSelectedText() {
   const textToRead = selectedTextCache || window.getSelection().toString().trim();
   if (!textToRead) {
     showError('No text selected');
@@ -678,81 +965,27 @@ function playSelectedText() {
     return;
   }
   
-  // Set loading state
+  // Check cache first
+  if (audioCache) {
+    try {
+      const cachedData = await audioCache.get(textToRead, currentVoice, currentSpeed);
+      if (cachedData) {
+        console.log('[Reader Buddy] Playing from cache');
+        await playCachedAudio(cachedData);
+        return;
+      }
+    } catch (error) {
+      console.error('[Reader Buddy] Cache lookup failed:', error);
+      // Continue with normal flow
+    }
+  }
+  
+  // Set loading state for fresh audio generation
   setAudioState(AudioState.LOADING);
   showStatus('Generating speech...');
   
   // Initialize simple text sync for highlighting
-  if (simpleTextSync && textToRead.trim().length > 0) {
-    const startTime = performance.now();
-    const wordCount = textToRead.split(/\s+/).length;
-    
-    console.log('[Reader Buddy] Initializing simple text sync...');
-    console.log(`[Reader Buddy] Text length: ${textToRead.length}, Word count: ${wordCount}`);
-    
-    try {
-      // Find the container for the selected text
-      const selection = window.getSelection();
-      let container = null;
-      
-      if (selection.rangeCount > 0) {
-        const range = selection.getRangeAt(0);
-        container = range.commonAncestorContainer;
-        if (container.nodeType === Node.TEXT_NODE) {
-          container = container.parentElement;
-        }
-      }
-      
-      if (container) {
-        const success = simpleTextSync.initialize(textToRead, container);
-        if (success) {
-          isHighlightingEnabled = true;
-          currentPlayingContainer = container;
-          
-          // Set up progress callback
-          simpleTextSync.onProgress((progress) => {
-            console.log(`[Reader Buddy] Sync progress:`, progress);
-            // Update progress bar if visible
-            if (floatingWidget) {
-              const progressBar = floatingWidget.querySelector('.progress-fill');
-              if (progressBar) {
-                progressBar.style.width = `${progress.progress}%`;
-              }
-              const currentTimeSpan = floatingWidget.querySelector('.time-current');
-              if (currentTimeSpan) {
-                currentTimeSpan.textContent = formatTime(progress.elapsed);
-              }
-            }
-          });
-          
-          // Track performance
-          const endTime = performance.now();
-          performanceStats.highlightingTime = endTime - startTime;
-          performanceStats.wordCount = wordCount;
-          performanceStats.lastUpdate = Date.now();
-          
-          console.log(`[Reader Buddy] Simple sync initialized successfully:`, {
-            time: `${performanceStats.highlightingTime.toFixed(2)}ms`,
-            sentences: simpleTextSync.getState().sentences
-          });
-        } else {
-          console.warn('[Reader Buddy] Failed to initialize simple text sync');
-          isHighlightingEnabled = false;
-        }
-      } else {
-        console.warn('[Reader Buddy] No suitable container found for text sync');
-        isHighlightingEnabled = false;
-      }
-    } catch (error) {
-      console.error('[Reader Buddy] Error during sync initialization:', error);
-      isHighlightingEnabled = false;
-    }
-  } else {
-    console.log('[Reader Buddy] Simple sync not initialized:', {
-      hasSimpleSync: !!simpleTextSync,
-      textLength: textToRead?.length || 0
-    });
-  }
+  initializeSimpleTextSync(textToRead);
   
   // Send message to background script with voice and speed
   chrome.runtime.sendMessage({
@@ -960,6 +1193,16 @@ function updatePlayPauseButton() {
   const isShowingPause = audioState === AudioState.PLAYING;
   const isLoading = audioState === AudioState.LOADING;
   
+  // Update progress section visibility
+  const progressSection = floatingWidget.querySelector('.progress-section');
+  if (progressSection) {
+    if (audioState === AudioState.PLAYING || audioState === AudioState.PAUSED) {
+      progressSection.style.display = 'flex';
+    } else if (audioState === AudioState.IDLE) {
+      progressSection.style.display = 'none';
+    }
+  }
+  
   // Update main play/pause button
   const playIcon = floatingWidget.querySelector('.btn-play-pause .play-icon');
   const pauseIcon = floatingWidget.querySelector('.btn-play-pause .pause-icon');
@@ -1042,7 +1285,7 @@ function playAudio(audioUrl) {
     // Start simple sync if not already started
     if (simpleTextSync && isHighlightingEnabled && !simpleTextSync.getState().isActive) {
       console.log('[Reader Buddy] Starting simple sync after metadata loaded');
-      simpleTextSync.start(currentSpeed);
+      simpleTextSync.start(currentSpeed, userPreferences.initialPlaybackDelay);
       
       if (currentPlayingContainer) {
         currentPlayingContainer.classList.add('rb-playing');
@@ -1065,7 +1308,7 @@ function playAudio(audioUrl) {
     // Start simple text synchronization
     if (simpleTextSync && isHighlightingEnabled) {
       console.log('[Reader Buddy] Starting simple text sync with speed:', currentSpeed);
-      simpleTextSync.start(currentSpeed);
+      simpleTextSync.start(currentSpeed, userPreferences.initialPlaybackDelay);
       
       // Add playing indicator to container
       if (currentPlayingContainer) {
@@ -1165,6 +1408,9 @@ function stopAudioOnly() {
       currentAudio.currentTime = 0;
       currentAudio = null;
     }
+    
+    // Clear cache accumulator if audio was stopped before completion
+    currentStreamCache = null;
     
     audioState = AudioState.STOPPED;
     currentTime = 0;
@@ -1360,7 +1606,7 @@ function handleStreamStart(data) {
   audioState = AudioState.PLAYING;  // Set playing state
   
   if (streamingPlayer) {
-    streamingPlayer.startStreaming(data.sampleRate || 24000);
+    streamingPlayer.startStreaming(data.sampleRate || 24000, userPreferences.initialPlaybackDelay);
     // Set initial volume only (speed is handled at TTS generation level)
     streamingPlayer.setVolume(currentVolume);
     // Note: Don't set playback rate here - speed should be handled by TTS backend
@@ -1372,7 +1618,7 @@ function handleStreamStart(data) {
     // Just ensure it's started
     if (!simpleTextSync.getState().isActive) {
       console.log('[Reader Buddy] Starting simple sync for streaming');
-      simpleTextSync.start(currentSpeed);
+      simpleTextSync.start(currentSpeed, userPreferences.initialPlaybackDelay);
     }
   }
   
@@ -1392,6 +1638,38 @@ function handleAudioChunk(data) {
   if (!streamingPlayer || !isStreamingMode) {
     console.warn('[Reader Buddy] Received audio chunk but not in streaming mode');
     return;
+  }
+  
+  // Initialize cache accumulator on first chunk
+  if (data.chunkIndex === 0) {
+    currentStreamCache = {
+      chunks: [],
+      metadata: {
+        sampleRate: 24000, // Default sample rate
+        chunkDurations: [],
+        totalSamples: 0
+      }
+    };
+  }
+  
+  // Decode and store chunk for caching
+  if (currentStreamCache && data.chunk) {
+    try {
+      const binaryString = atob(data.chunk);
+      const bytes = new Uint8Array(binaryString.length);
+      for (let i = 0; i < binaryString.length; i++) {
+        bytes[i] = binaryString.charCodeAt(i);
+      }
+      
+      currentStreamCache.chunks.push(bytes.buffer);
+      // Estimate duration from samples (PCM16 at 24kHz)
+      const samples = data.samples || (bytes.length / 2); // 16-bit = 2 bytes per sample
+      const duration = samples / 24000;
+      currentStreamCache.metadata.chunkDurations.push(duration);
+      currentStreamCache.metadata.totalSamples += samples;
+    } catch (error) {
+      console.error('[Reader Buddy] Error accumulating chunk for cache:', error);
+    }
   }
   
   // Add chunk to streaming player with batch information
@@ -1417,6 +1695,39 @@ function handleStreamEnd(data) {
   
   if (streamingPlayer) {
     streamingPlayer.endStreaming();
+  }
+  
+  // Store complete audio in cache
+  if (currentStreamCache && audioCache && selectedTextCache) {
+    try {
+      // Calculate total duration
+      currentStreamCache.metadata.duration = currentStreamCache.metadata.chunkDurations.reduce((a, b) => a + b, 0);
+      if (data.duration) {
+        currentStreamCache.metadata.duration = data.duration;
+      }
+      
+      // Create cached audio data
+      const audioData = new CachedAudioData(currentStreamCache.chunks, currentStreamCache.metadata);
+      
+      // Store in cache
+      audioCache.store(selectedTextCache, currentVoice, currentSpeed, audioData)
+        .then(() => {
+          console.log('[Reader Buddy] Audio cached successfully');
+          // Log cache stats
+          const stats = audioCache.getStats();
+          console.log(`[Reader Buddy] Cache stats - Hit rate: ${(stats.hitRate * 100).toFixed(1)}%, Total cached: ${stats.stores}`);
+          // Update cache size display
+          updateCacheSize();
+        })
+        .catch(err => {
+          console.error('[Reader Buddy] Failed to cache audio:', err);
+        });
+    } catch (error) {
+      console.error('[Reader Buddy] Error preparing audio for cache:', error);
+    }
+    
+    // Clear cache accumulator
+    currentStreamCache = null;
   }
   
   // Progress overlay disabled
@@ -1518,6 +1829,12 @@ function initializeHighlightingSystem() {
     if (streamingPlayer.setCrossfadingEnabled) {
       streamingPlayer.setCrossfadingEnabled(userPreferences.crossfadingEnabled);
       console.log(`[Content] Initialized streaming player with crossfading ${userPreferences.crossfadingEnabled ? 'enabled' : 'disabled'}`);
+    }
+    
+    // Apply initial playback delay
+    if (streamingPlayer.setInitialDelay) {
+      streamingPlayer.setInitialDelay(userPreferences.initialPlaybackDelay);
+      console.log(`[Content] Set initial playback delay to ${userPreferences.initialPlaybackDelay}ms`);
     }
     
     // Set up streaming player callbacks
@@ -1626,9 +1943,46 @@ function updateProgressFromSync(progress, currentTime) {
   }
 }
 
+// Update cache size display
+async function updateCacheSize() {
+  if (!audioCache || !floatingWidget) return;
+  
+  try {
+    const sizeInfo = await audioCache.getCacheSize();
+    const totalMB = (sizeInfo.totalUsage / (1024 * 1024)).toFixed(1);
+    const cacheSpan = floatingWidget.querySelector('#cache-size');
+    if (cacheSpan) {
+      cacheSpan.textContent = `Cache: ${totalMB} MB (${sizeInfo.dbEntries} items)`;
+    }
+  } catch (error) {
+    console.error('[Reader Buddy] Failed to get cache size:', error);
+    const cacheSpan = floatingWidget.querySelector('#cache-size');
+    if (cacheSpan) {
+      cacheSpan.textContent = 'Cache: Error loading';
+    }
+  }
+}
+
+// Initialize audio cache
+async function initializeAudioCache() {
+  try {
+    audioCache = new AudioCacheManager();
+    console.log('[Reader Buddy] Audio cache initialized');
+    // Optionally show cache stats in console
+    setTimeout(async () => {
+      const stats = await audioCache.getCacheSize();
+      console.log('[Reader Buddy] Cache size:', audioCache.formatSize(stats.totalUsage));
+    }, 1000);
+  } catch (error) {
+    console.error('[Reader Buddy] Failed to initialize audio cache:', error);
+    // Continue without cache - non-critical feature
+  }
+}
+
 // Initialize preferences and systems on load
 loadPreferences();
 initializeHighlightingSystem();
+initializeAudioCache();
 
 // Listen for theme changes
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {

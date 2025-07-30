@@ -19,6 +19,7 @@ Reader Buddy is an advanced Chrome extension that brings natural text-to-speech 
 - [x] **100% Local** - No internet required, complete privacy
 
 ### Advanced Features
+- [x] **Audio Caching** - Hybrid IndexedDB + memory cache for instant replay
 - [x] **WebSocket Communication** - Low latency streaming protocol
 - [x] **Web Audio API Crossfading** - Equal-power crossfade with WSOLA timing adjustment
 - [x] **Smart Text Segmentation** - Intelligent sentence boundary detection with pySBD
@@ -134,6 +135,7 @@ reader-buddy/
 │   ├── js/                 # JavaScript files
 │   │   ├── icons/                     # Icon library
 │   │   │   └── lucide-icons.js        # Bundled lucide icons
+│   │   ├── audio-cache-manager.js     # Hybrid cache system for instant playback
 │   │   ├── background.js              # HTTP service worker
 │   │   ├── background_ws.js           # WebSocket service worker
 │   │   ├── background_streaming.js    # Streaming service worker (recommended)
@@ -296,22 +298,30 @@ reader-buddy/
 
 ## 🆕 Recent Improvements (Latest Update)
 
-1. **Robust Connection Management**
+1. **Audio Caching System (NEW!)**
+   - Hybrid IndexedDB + memory cache for instant playback
+   - Cached audio plays immediately without server requests
+   - Smart cache management with 500MB storage limit
+   - Clear cache button in widget settings
+   - Cache stats display showing usage and items
+
+2. **Robust Connection Management**
    - Exponential backoff with jitter for WebSocket reconnection
    - Maximum retry attempts with user notification
    - Real-time connection status indicator
 
-2. **Performance & Accessibility**
+3. **Performance & Accessibility**
    - Optimized update intervals (100ms → 250ms)
    - Full `prefers-reduced-motion` support
    - Reduced z-index values for better compatibility
+   - Configurable initial playback delay (0-1000ms)
 
-3. **User Experience**
+4. **User Experience**
    - Actionable error messages with troubleshooting steps
    - Text size limits with clear guidance
    - Bundled lucide-icons for consistent UI
 
-4. **Configuration**
+5. **Configuration**
    - Added `.env.example` for easy customization
    - All major settings are now configurable
 

@@ -15,6 +15,7 @@ class SimpleTextSync {
     this.container = null;
     this.onProgressCallback = null;
     this.originalContent = null;
+    this.initialDelay = 0; // Initial delay in milliseconds
   }
 
   // Initialize with text and container
@@ -71,12 +72,13 @@ class SimpleTextSync {
   }
 
   // Start synchronization
-  start(speedMultiplier = 1.0) {
+  start(speedMultiplier = 1.0, initialDelay = 0) {
     if (this.isActive) return;
 
     this.speedMultiplier = speedMultiplier;
+    this.initialDelay = initialDelay;
     this.isActive = true;
-    this.startTime = Date.now();
+    this.startTime = Date.now() + initialDelay; // Add initial delay to start time
     this.currentSentenceIndex = 0;
     this.totalPauseDuration = 0;
 
@@ -86,10 +88,12 @@ class SimpleTextSync {
     // Start sync interval (optimized to 250ms for better performance)
     this.syncInterval = setInterval(() => this.updateSync(), 250);
     
-    // Highlight first sentence
-    this.highlightSentence(0);
+    // Don't highlight first sentence immediately if there's a delay
+    if (initialDelay === 0) {
+      this.highlightSentence(0);
+    }
 
-    console.log('[SimpleTextSync] Started synchronization');
+    console.log(`[SimpleTextSync] Started synchronization with ${initialDelay}ms initial delay`);
   }
 
   // Calculate estimated reading time for each sentence
@@ -118,7 +122,14 @@ class SimpleTextSync {
   updateSync() {
     if (!this.isActive) return;
 
-    const elapsed = Date.now() - this.startTime - this.totalPauseDuration;
+    const currentTime = Date.now();
+    const elapsed = currentTime - this.startTime - this.totalPauseDuration;
+    
+    // If we're still in the initial delay period, don't highlight anything
+    if (elapsed < 0) {
+      return;
+    }
+    
     let accumulatedTime = 0;
 
     // Find which sentence should be highlighted
@@ -143,7 +154,7 @@ class SimpleTextSync {
     // Update progress
     if (this.onProgressCallback) {
       const totalDuration = this.sentenceDurations.reduce((a, b) => a + b, 0);
-      const progress = Math.min(100, (elapsed / totalDuration) * 100);
+      const progress = Math.min(100, Math.max(0, (elapsed / totalDuration) * 100));
       
       this.onProgressCallback({
         currentSentence: this.currentSentenceIndex,
@@ -267,8 +278,9 @@ class SimpleTextSync {
 
   // Get current progress
   getCurrentProgress() {
+    const currentTime = Date.now();
     const elapsed = this.isActive ? 
-      Date.now() - this.startTime - this.totalPauseDuration : 0;
+      Math.max(0, currentTime - this.startTime - this.totalPauseDuration) : 0;
     const totalDuration = this.sentenceDurations ? 
       this.sentenceDurations.reduce((a, b) => a + b, 0) : 0;
 
@@ -277,7 +289,7 @@ class SimpleTextSync {
       totalSentences: this.sentences.length,
       elapsed: elapsed / 1000,
       totalDuration: totalDuration / 1000,
-      progress: totalDuration > 0 ? (elapsed / totalDuration) * 100 : 0
+      progress: totalDuration > 0 ? Math.min(100, Math.max(0, (elapsed / totalDuration) * 100)) : 0
     };
   }
 

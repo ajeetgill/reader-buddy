@@ -25,12 +25,11 @@
         "js/audio-transitioner.js",
         "js/streaming-audio-player.js",
         "js/text-highlighter.js",
-        "js/sentence-highlighter.js",
-        "js/audio-sync.js",
-        "js/sentence-audio-sync.js",
         "js/simple-text-sync.js",
         "js/paragraph-detector.js",
         "js/visual-feedback.js",
+        "js/widget-ui.js",
+        "js/audio-playback.js",
         "js/content.js"
       ],
       "css": ["css/content.css"]

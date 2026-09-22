@@ -68,7 +68,16 @@ const icons = {
   gauge: () => createIcon('<path d="M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z"></path><path d="M12 12l4-4"></path><circle cx="12" cy="12" r="1"></circle>'),
   
   // More horizontal (ellipsis)
-  moreHorizontal: () => createIcon('<circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle><circle cx="5" cy="12" r="1"></circle>')
+  moreHorizontal: () => createIcon('<circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle><circle cx="5" cy="12" r="1"></circle>'),
+
+  // Chevron down (for collapsible sections)
+  chevronDown: () => createIcon('<polyline points="6 9 12 15 18 9"></polyline>'),
+
+  // Settings 2 (sliders icon)
+  settings2: () => createIcon('<path d="M20 7h-9"></path><path d="M14 17H5"></path><circle cx="17" cy="17" r="3"></circle><circle cx="7" cy="7" r="3"></circle>'),
+
+  // Trash 2 (delete icon)
+  trash2: () => createIcon('<polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line>')
 };
 
 // Helper function to create icon with custom attributes

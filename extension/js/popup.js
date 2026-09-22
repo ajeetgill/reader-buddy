@@ -8,7 +8,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   
   // Check backend status
   const response = await chrome.runtime.sendMessage({ action: 'checkBackend' });
-  if (response.isRunning) {
+  if (response && response.status === 'ok') {
     statusDiv.textContent = 'Backend connected ✓';
     statusDiv.style.color = '#4CAF50';
   } else {

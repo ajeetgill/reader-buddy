@@ -424,6 +424,13 @@ chrome.runtime.onInstalled.addListener((details) => {
   });
 });
 
+// Handle keyboard shortcut commands
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command === 'read-selection' && tab?.id) {
+    chrome.tabs.sendMessage(tab.id, { action: 'readSelectedText' });
+  }
+});
+
 // Handle context menu clicks
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === 'reader-buddy-read' && info.selectionText) {

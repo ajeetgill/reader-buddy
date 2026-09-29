@@ -55,9 +55,18 @@ class SimpleTextSync {
   wrapSentences() {
     if (!this.container || this.sentences.length === 0) return;
 
+    // Skip DOM modification if the container holds significantly more text than the
+    // selection — replacing its innerHTML would destroy surrounding page content.
+    const selectedLen = this.sentences.join(' ').length;
+    if (this.container.textContent.trim().length > selectedLen * 1.2) {
+      this.container = null;
+      this.originalContent = null;
+      return;
+    }
+
     // Clear container and rebuild with wrapped sentences
     const fragment = document.createDocumentFragment();
-    
+
     this.sentences.forEach((sentence, index) => {
       const span = document.createElement('span');
       span.className = 'rb-simple-sentence';

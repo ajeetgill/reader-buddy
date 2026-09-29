@@ -1,5 +1,10 @@
 // audio-playback.js — Audio state machine, playback control, and streaming for Reader Buddy
 
+// ---- Chunk queue state ----
+
+let chunkQueue = [];
+let chunkQueueIndex = 0;
+
 // ---- Formatting & progress helpers ----
 
 function formatTime(seconds) {
@@ -202,6 +207,8 @@ function stopAudioOnly() {
 }
 
 function stopAudio() {
+  chunkQueue = [];
+  chunkQueueIndex = 0;
   stopAudioOnly();
   if (visualFeedbackManager) visualFeedbackManager.hideProgressBar();
   cleanupHighlighting();
@@ -302,24 +309,51 @@ async function playCachedAudio(cachedData) {
   console.log('[Reader Buddy] Cached audio playback started');
 }
 
-// ---- Main entry point for playback ----
+// ---- Text chunking ----
 
-async function playSelectedText() {
-  const textToRead = selectedTextCache || window.getSelection().toString().trim();
-  if (!textToRead) {
-    showError('No text selected');
-    return;
+// Split text at sentence boundaries so each chunk stays under maxWords.
+function splitIntoChunks(text, maxWords = 5000) {
+  const sentences = text.match(/[^.!?]+[.!?]+\s*/g) || [text];
+  const chunks = [];
+  let current = [];
+  let count = 0;
+  for (const sentence of sentences) {
+    const wc = sentence.split(/\s+/).length;
+    if (count + wc > maxWords && current.length > 0) {
+      chunks.push(current.join(''));
+      current = [sentence];
+      count = wc;
+    } else {
+      current.push(sentence);
+      count += wc;
+    }
   }
+  if (current.length > 0) chunks.push(current.join(''));
+  return chunks;
+}
 
-  const wordCount = textToRead.split(/\s+/).length;
-  if (textToRead.length > 50000 || wordCount > 8000) {
-    showError(`Selected text is too large (${wordCount} words). Please select max 8000 words.`);
-    return;
+// Called by the streaming player's onEnded callback (defined in content.js).
+// Advances to the next chunk or cleans up when all chunks are done.
+function onChunkEnded() {
+  if (chunkQueueIndex < chunkQueue.length - 1) {
+    chunkQueueIndex++;
+    selectedTextCache = chunkQueue[chunkQueueIndex];
+    setTimeout(() => _playText(chunkQueue[chunkQueueIndex]), 300);
+  } else {
+    chunkQueue = [];
+    chunkQueueIndex = 0;
+    audioState = AudioState.STOPPED;
+    updatePlayPauseButton();
+    cleanupHighlighting();
+    if (visualFeedbackManager) visualFeedbackManager.hideProgressBar();
   }
+}
 
+// Internal: send a single text blob to the backend (checks cache first).
+async function _playText(text) {
   if (audioCache) {
     try {
-      const cachedData = await audioCache.get(textToRead, currentVoice, currentSpeed);
+      const cachedData = await audioCache.get(text, currentVoice, currentSpeed);
       if (cachedData) {
         console.log('[Reader Buddy] Playing from cache');
         await playCachedAudio(cachedData);
@@ -331,12 +365,15 @@ async function playSelectedText() {
   }
 
   setAudioState(AudioState.LOADING);
-  showStatus('Generating speech...');
-  initializeSimpleTextSync(textToRead);
+  const status = chunkQueue.length > 1
+    ? `Chunk ${chunkQueueIndex + 1} of ${chunkQueue.length}...`
+    : 'Generating speech...';
+  showStatus(status);
+  initializeSimpleTextSync(text);
 
   chrome.runtime.sendMessage({
     action: 'readText',
-    text: textToRead,
+    text,
     voice: currentVoice,
     speed: currentSpeed,
     streaming: true
@@ -347,9 +384,26 @@ async function playSelectedText() {
         showError('Failed to communicate with extension. Please reload the page.');
         hideStatus();
         cleanupHighlighting();
+        chunkQueue = [];
+        chunkQueueIndex = 0;
       }
     }
   });
+}
+
+// ---- Main entry point for playback ----
+
+async function playSelectedText() {
+  const textToRead = selectedTextCache || window.getSelection().toString().trim();
+  if (!textToRead) {
+    showError('No text selected');
+    return;
+  }
+  const chunks = splitIntoChunks(textToRead);
+  chunkQueue = chunks;
+  chunkQueueIndex = 0;
+  selectedTextCache = chunks[0];
+  await _playText(chunks[0]);
 }
 
 // ---- Streaming message handlers ----

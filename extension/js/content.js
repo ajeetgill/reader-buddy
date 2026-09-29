@@ -5,6 +5,7 @@
 let currentAudio = null;
 let floatingWidget = null;
 let selectedTextCache = null;
+let userDismissedText = null;
 let widgetPosition = { x: null, y: null };
 let isDragging = false;
 let dragOffset = { x: 0, y: 0 };
@@ -126,6 +127,9 @@ function initializeSimpleTextSync(textToRead) {
 
     if (!container) {
       console.warn('[Reader Buddy] No container found for selected text');
+      // Clean up any leftover state from a previous chunk so the next
+      // streaming session starts with a blank slate.
+      simpleTextSync.cleanup();
       return false;
     }
 
@@ -193,12 +197,9 @@ function initializeHighlightingSystem() {
         updatePlayPauseButton();
       },
       () => {
-        // onEnded
+        // onEnded — delegates to audio-playback.js to handle chunk queue or final cleanup
         console.log('[Reader Buddy] Streaming playback ended');
-        audioState = AudioState.STOPPED;
-        updatePlayPauseButton();
-        cleanupHighlighting();
-        if (visualFeedbackManager) visualFeedbackManager.hideProgressBar();
+        onChunkEnded();
       },
       (error) => {
         // onError
@@ -254,6 +255,10 @@ document.addEventListener('mouseup', (e) => {
     try {
       const selectedText = window.getSelection().toString().trim();
       if (!selectedText) return;
+      // Require at least 3 words to avoid triggering on accidental selections
+      if (selectedText.split(/\s+/).length < 3) return;
+      // Don't re-show after the user explicitly dismissed the widget for this text
+      if (selectedText === userDismissedText) return;
       selectedTextCache = selectedText;
       if (floatingWidget) return;
 
@@ -306,6 +311,19 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       sendResponse({ text });
       break;
     }
+    case 'readSelectedText': {
+      const text = window.getSelection().toString().trim() || selectedTextCache;
+      if (!text) { showError('No text selected'); return; }
+      selectedTextCache = text;
+      if (!floatingWidget) {
+        createFloatingWidget(
+          window.innerWidth / 2 + window.scrollX,
+          60 + window.scrollY
+        );
+      }
+      playSelectedText();
+      break;
+    }
     case 'connectionStatus':
       updateConnectionStatus(request.connected);
       if (!request.connected && floatingWidget) {
@@ -320,6 +338,18 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       break;
   }
 });
+
+// Clear stale text cache on SPA navigation (popstate / hash change)
+function onNavigationChange() {
+  selectedTextCache = null;
+  userDismissedText = null;
+  if (floatingWidget) {
+    stopAudio();
+    removeFloatingWidget();
+  }
+}
+window.addEventListener('popstate', onNavigationChange);
+window.addEventListener('hashchange', onNavigationChange);
 
 // Reapply theme when OS dark-mode preference changes
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {

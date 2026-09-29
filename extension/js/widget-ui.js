@@ -336,6 +336,8 @@ function setupWidgetEventListeners() {
 // Remove the widget from the DOM with a fade-out
 function removeFloatingWidget() {
   if (!floatingWidget) return;
+  // Remember the text so the widget doesn't immediately re-appear for the same selection
+  userDismissedText = selectedTextCache;
   floatingWidget.classList.remove('widget-visible');
   setTimeout(() => {
     if (floatingWidget) {

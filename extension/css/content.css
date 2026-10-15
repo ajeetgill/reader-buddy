@@ -1288,29 +1288,9 @@ input[type="range"]:focus {
 }
 
 .volume-slider-compact {
-  width: 100px;
-  -webkit-appearance: none;
-  height: 4px;
-  background: linear-gradient(to right, #6366f1 0%, #6366f1 var(--volume-percent, 70%), #e2e8f0 var(--volume-percent, 70%), #e2e8f0 100%);
-  border-radius: 2px;
-  outline: none;
-  transition: all 0.2s ease;
-}
-
-.volume-slider-compact::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 16px;
-  height: 16px;
-  background: #6366f1;
-  border-radius: 50%;
+  width: 90px;
+  accent-color: #6366f1;
   cursor: pointer;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
-  transition: all 0.2s ease;
-}
-
-.volume-slider-compact::-webkit-slider-thumb:hover {
-  transform: scale(1.2);
-  box-shadow: 0 2px 8px rgba(16, 185, 129, 0.4);
 }
 
 /* Progress section */

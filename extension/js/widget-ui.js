@@ -248,8 +248,25 @@ function setupWidgetEventListeners() {
     savePreferences();
   });
 
+  // Volume icon — mute / unmute toggle
+  let volumeBeforeMute = currentVolume;
+  const volSlider = floatingWidget.querySelector('.volume-slider-compact');
+  floatingWidget.querySelector('.volume-icon')?.addEventListener('click', () => {
+    if (currentVolume > 0) {
+      volumeBeforeMute = currentVolume;
+      currentVolume = 0;
+    } else {
+      currentVolume = volumeBeforeMute || 1;
+    }
+    if (volSlider) volSlider.value = currentVolume;
+    userPreferences.volume = currentVolume;
+    if (currentAudio) currentAudio.volume = currentVolume;
+    if (isStreamingMode && streamingPlayer) streamingPlayer.setVolume(currentVolume);
+    savePreferences();
+  });
+
   // Volume slider (compact, always-visible one)
-  floatingWidget.querySelector('.volume-slider-compact')?.addEventListener('input', (e) => {
+  volSlider?.addEventListener('input', (e) => {
     currentVolume = parseFloat(e.target.value);
     userPreferences.volume = currentVolume;
     if (currentAudio) currentAudio.volume = currentVolume;

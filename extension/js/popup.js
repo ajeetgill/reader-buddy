@@ -1,48 +1,66 @@
 // Popup script for Reader Buddy
-// Handles the extension popup interface
 
 document.addEventListener('DOMContentLoaded', async () => {
-  const statusDiv = document.getElementById('status');
-  const readButton = document.getElementById('read-selection');
-  const stopButton = document.getElementById('stop-reading');
-  
-  // Check backend status
-  const response = await chrome.runtime.sendMessage({ action: 'checkBackend' });
-  if (response && response.status === 'ok') {
-    statusDiv.textContent = 'Backend connected ✓';
-    statusDiv.style.color = '#4CAF50';
-  } else {
-    statusDiv.textContent = 'Backend not running ✗';
-    statusDiv.style.color = '#f44336';
+  const statusDiv    = document.getElementById('status');
+  const readButton   = document.getElementById('read-selection');
+  const stopButton   = document.getElementById('stop-reading');
+  const enableToggle = document.getElementById('enabled-toggle');
+  const optionsLink  = document.getElementById('open-options');
+
+  // ---- Load enabled state ----
+  const { readerBuddyPrefs } = await chrome.storage.local.get(['readerBuddyPrefs']);
+  const prefs = readerBuddyPrefs || {};
+  const isEnabled = prefs.enabled !== false; // default true
+  enableToggle.checked = isEnabled;
+
+  // ---- Check backend ----
+  try {
+    const response = await chrome.runtime.sendMessage({ action: 'checkBackend' });
+    if (response && response.status === 'ok') {
+      statusDiv.textContent = 'Server connected';
+      statusDiv.className = 'status ok';
+    } else {
+      statusDiv.textContent = 'Server not running';
+      statusDiv.className = 'status error';
+      readButton.disabled = true;
+    }
+  } catch {
+    statusDiv.textContent = 'Server not running';
+    statusDiv.className = 'status error';
     readButton.disabled = true;
   }
-  
-  // Read selected text button
+
+  // ---- Enable / disable toggle ----
+  enableToggle.addEventListener('change', async () => {
+    const enabled = enableToggle.checked;
+    const { readerBuddyPrefs: current } = await chrome.storage.local.get(['readerBuddyPrefs']);
+    await chrome.storage.local.set({ readerBuddyPrefs: { ...(current || {}), enabled } });
+  });
+
+  // ---- Read button ----
   readButton.addEventListener('click', async () => {
-    // Get active tab
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    
-    // Get selected text from content script
     chrome.tabs.sendMessage(tab.id, { action: 'getSelectedText' }, (response) => {
-      if (response && response.text) {
-        chrome.runtime.sendMessage({
-          action: 'readText',
-          text: response.text,
-          tabId: tab.id
-        });
-        statusDiv.textContent = 'Reading...';
-        window.close(); // Close popup
-      } else {
+      if (chrome.runtime.lastError || !response?.text) {
         statusDiv.textContent = 'No text selected';
-        statusDiv.style.color = '#ff9800';
+        statusDiv.className = 'status error';
+        return;
       }
+      chrome.tabs.sendMessage(tab.id, { action: 'readSelectedText' });
+      window.close();
     });
   });
-  
-  // Stop reading button
-  stopButton.addEventListener('click', () => {
-    chrome.runtime.sendMessage({ action: 'stopReading' });
-    statusDiv.textContent = 'Stopped';
-    window.close(); // Close popup
+
+  // ---- Stop button ----
+  stopButton.addEventListener('click', async () => {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    chrome.tabs.sendMessage(tab.id, { action: 'stopAudio' });
+    window.close();
+  });
+
+  // ---- Options link ----
+  optionsLink.addEventListener('click', (e) => {
+    e.preventDefault();
+    chrome.runtime.openOptionsPage();
   });
 });

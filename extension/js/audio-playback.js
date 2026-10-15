@@ -183,10 +183,10 @@ function skipAudio(seconds) {
 
 function stopAudioOnly() {
   try {
-    if (isStreamingMode && streamingPlayer) {
-      streamingPlayer.stop();
-      isStreamingMode = false;
-    }
+    // Always stop the streaming player — isStreamingMode may already be false
+    // after handleStreamEnd, but the Web Audio nodes are still playing.
+    if (streamingPlayer) streamingPlayer.stop();
+    isStreamingMode = false;
     if (currentAudio) {
       currentAudio.pause();
       currentAudio.currentTime = 0;

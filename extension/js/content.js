@@ -48,7 +48,8 @@ let userPreferences = {
   theme: 'auto',
   position: null,
   crossfadingEnabled: true,
-  initialPlaybackDelay: 500
+  initialPlaybackDelay: 500,
+  enabled: true
 };
 
 // ---- Preferences ----
@@ -141,10 +142,6 @@ function initializeSimpleTextSync(textToRead) {
 
     isHighlightingEnabled = true;
     currentPlayingContainer = container;
-
-    simpleTextSync.onProgress((progress) => {
-      updateProgressDisplay(progress.progress, progress.elapsed);
-    });
 
     console.log('[Reader Buddy] Simple sync initialized:', {
       sentences: simpleTextSync.getState().sentences
@@ -250,6 +247,7 @@ function handleParagraphPlay(text, element) {
 
 // Text selection → show widget
 document.addEventListener('mouseup', (e) => {
+  if (!userPreferences.enabled) return;
   if (e.target.closest('.reader-buddy-widget')) return;
   setTimeout(() => {
     try {
@@ -312,6 +310,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       break;
     }
     case 'readSelectedText': {
+      if (!userPreferences.enabled) return;
       const text = window.getSelection().toString().trim() || selectedTextCache;
       if (!text) { showError('No text selected'); return; }
       selectedTextCache = text;
@@ -350,6 +349,20 @@ function onNavigationChange() {
 }
 window.addEventListener('popstate', onNavigationChange);
 window.addEventListener('hashchange', onNavigationChange);
+
+// React to preference changes from the popup or options page without a page reload
+chrome.storage.onChanged.addListener((changes) => {
+  if (changes.readerBuddyPrefs) {
+    const updated = changes.readerBuddyPrefs.newValue || {};
+    if (typeof updated.enabled === 'boolean') {
+      userPreferences.enabled = updated.enabled;
+      if (!updated.enabled && floatingWidget) {
+        stopAudio();
+        removeFloatingWidget();
+      }
+    }
+  }
+});
 
 // Reapply theme when OS dark-mode preference changes
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {

@@ -350,6 +350,15 @@ function onChunkEnded() {
 }
 
 // Internal: send a single text blob to the backend (checks cache first).
+function _abortPlayback(message) {
+  showError(message);
+  hideStatus();
+  setAudioState(AudioState.STOPPED);
+  cleanupHighlighting();
+  chunkQueue = [];
+  chunkQueueIndex = 0;
+}
+
 async function _playText(text) {
   if (audioCache) {
     try {
@@ -381,26 +390,13 @@ async function _playText(text) {
     }, () => {
       if (chrome.runtime.lastError && audioState !== AudioState.PLAYING) {
         const msg = chrome.runtime.lastError.message || '';
-        const needsReload = msg.includes('Extension context invalidated') ||
-                            msg.includes('Could not establish connection');
-        if (needsReload) {
-          showError('Extension was updated — please reload this page to continue.');
-          hideStatus();
-          setAudioState(AudioState.STOPPED);
-          cleanupHighlighting();
-          chunkQueue = [];
-          chunkQueueIndex = 0;
+        if (msg.includes('Extension context invalidated') || msg.includes('Could not establish connection')) {
+          _abortPlayback('Extension was updated — please reload this page to continue.');
         }
       }
     });
-  } catch (err) {
-    // Thrown synchronously when the extension context is invalidated after a reload
-    showError('Extension was updated — please reload this page to continue.');
-    hideStatus();
-    setAudioState(AudioState.STOPPED);
-    cleanupHighlighting();
-    chunkQueue = [];
-    chunkQueueIndex = 0;
+  } catch {
+    _abortPlayback('Extension was updated — please reload this page to continue.');
   }
 }
 

@@ -214,7 +214,7 @@ function setupWidgetEventListeners() {
     ?.addEventListener('mousedown', startDragging);
 
   // Header buttons
-  floatingWidget.querySelector('.widget-close')?.addEventListener('click', removeFloatingWidget);
+  floatingWidget.querySelector('.widget-close')?.addEventListener('click', () => removeFloatingWidget(true));
   floatingWidget.querySelector('.widget-minimize')?.addEventListener('click', toggleMinimize);
   floatingWidget.querySelector('.widget-settings')?.addEventListener('click', toggleSettings);
   floatingWidget.querySelector('.btn-expand')?.addEventListener('click', toggleMinimize);
@@ -224,7 +224,7 @@ function setupWidgetEventListeners() {
   floatingWidget.querySelector('.btn-play-pause-mini')?.addEventListener('click', togglePlayPause);
   floatingWidget.querySelector('.btn-stop')?.addEventListener('click', stopAudio);
   floatingWidget.querySelector('.btn-stop-mini')?.addEventListener('click', stopAudio);
-  floatingWidget.querySelector('.btn-close-mini')?.addEventListener('click', removeFloatingWidget);
+  floatingWidget.querySelector('.btn-close-mini')?.addEventListener('click', () => removeFloatingWidget(true));
   floatingWidget.querySelector('.btn-skip-back')?.addEventListener('click', () => skipAudio(-5));
   floatingWidget.querySelector('.btn-skip-forward')?.addEventListener('click', () => skipAudio(5));
 
@@ -333,11 +333,12 @@ function setupWidgetEventListeners() {
   updateCacheSize();
 }
 
-// Remove the widget from the DOM with a fade-out
-function removeFloatingWidget() {
+// Remove the widget from the DOM with a fade-out.
+// Pass true only when the user explicitly closes it (X button / Escape) so that
+// re-selecting the same text doesn't immediately re-open the widget.
+function removeFloatingWidget(userInitiated = false) {
   if (!floatingWidget) return;
-  // Remember the text so the widget doesn't immediately re-appear for the same selection
-  userDismissedText = selectedTextCache;
+  if (userInitiated) userDismissedText = selectedTextCache;
   floatingWidget.classList.remove('widget-visible');
   setTimeout(() => {
     if (floatingWidget) {
@@ -413,7 +414,7 @@ function handleWidgetKeyboard(e) {
       break;
     case 'Escape':
       e.preventDefault();
-      removeFloatingWidget();
+      removeFloatingWidget(true);
       break;
     case 'ArrowUp':
       e.preventDefault();

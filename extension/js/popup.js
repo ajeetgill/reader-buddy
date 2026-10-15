@@ -8,9 +8,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const optionsLink  = document.getElementById('open-options');
 
   // ---- Load enabled state ----
-  const { readerBuddyPrefs } = await chrome.storage.local.get(['readerBuddyPrefs']);
-  const prefs = readerBuddyPrefs || {};
-  const isEnabled = prefs.enabled !== false; // default true
+  const { readerBuddyEnabled } = await chrome.storage.local.get(['readerBuddyEnabled']);
+  const isEnabled = readerBuddyEnabled !== false; // default true
   enableToggle.checked = isEnabled;
 
   // ---- Check backend ----
@@ -32,9 +31,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // ---- Enable / disable toggle ----
   enableToggle.addEventListener('change', async () => {
-    const enabled = enableToggle.checked;
-    const { readerBuddyPrefs: current } = await chrome.storage.local.get(['readerBuddyPrefs']);
-    await chrome.storage.local.set({ readerBuddyPrefs: { ...(current || {}), enabled } });
+    await chrome.storage.local.set({ readerBuddyEnabled: enableToggle.checked });
   });
 
   // ---- Read button ----

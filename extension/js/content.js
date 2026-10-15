@@ -48,20 +48,25 @@ let userPreferences = {
   theme: 'auto',
   position: null,
   crossfadingEnabled: true,
-  initialPlaybackDelay: 500,
-  enabled: true
+  initialPlaybackDelay: 500
 };
+
+// Stored as its own key so widget preference saves never overwrite it.
+let extensionEnabled = true;
 
 // ---- Preferences ----
 
 async function loadPreferences() {
   try {
-    const stored = await chrome.storage.local.get(['readerBuddyPrefs']);
+    const stored = await chrome.storage.local.get(['readerBuddyPrefs', 'readerBuddyEnabled']);
     if (stored.readerBuddyPrefs) {
       userPreferences = { ...userPreferences, ...stored.readerBuddyPrefs };
       currentSpeed = userPreferences.speed;
       currentVoice = userPreferences.voice;
       currentVolume = userPreferences.volume;
+    }
+    if (typeof stored.readerBuddyEnabled === 'boolean') {
+      extensionEnabled = stored.readerBuddyEnabled;
     }
   } catch (error) {
     console.error('[Reader Buddy] Failed to load preferences:', error);
@@ -247,7 +252,7 @@ function handleParagraphPlay(text, element) {
 
 // Text selection → show widget
 document.addEventListener('mouseup', (e) => {
-  if (!userPreferences.enabled) return;
+  if (!extensionEnabled) return;
   if (e.target.closest('.reader-buddy-widget')) return;
   setTimeout(() => {
     try {
@@ -310,7 +315,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       break;
     }
     case 'readSelectedText': {
-      if (!userPreferences.enabled) return;
+      if (!extensionEnabled) return;
       const text = window.getSelection().toString().trim() || selectedTextCache;
       if (!text) { showError('No text selected'); return; }
       selectedTextCache = text;
@@ -352,14 +357,11 @@ window.addEventListener('hashchange', onNavigationChange);
 
 // React to preference changes from the popup or options page without a page reload
 chrome.storage.onChanged.addListener((changes) => {
-  if (changes.readerBuddyPrefs) {
-    const updated = changes.readerBuddyPrefs.newValue || {};
-    if (typeof updated.enabled === 'boolean') {
-      userPreferences.enabled = updated.enabled;
-      if (!updated.enabled && floatingWidget) {
-        stopAudio();
-        removeFloatingWidget();
-      }
+  if (changes.readerBuddyEnabled) {
+    extensionEnabled = changes.readerBuddyEnabled.newValue !== false;
+    if (!extensionEnabled && floatingWidget) {
+      stopAudio();
+      removeFloatingWidget();
     }
   }
 });

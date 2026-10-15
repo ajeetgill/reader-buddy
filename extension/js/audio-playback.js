@@ -371,24 +371,37 @@ async function _playText(text) {
   showStatus(status);
   initializeSimpleTextSync(text);
 
-  chrome.runtime.sendMessage({
-    action: 'readText',
-    text,
-    voice: currentVoice,
-    speed: currentSpeed,
-    streaming: true
-  }, () => {
-    if (chrome.runtime.lastError && audioState !== AudioState.PLAYING) {
-      const msg = chrome.runtime.lastError.message || '';
-      if (msg.includes('Could not establish connection')) {
-        showError('Failed to communicate with extension. Please reload the page.');
-        hideStatus();
-        cleanupHighlighting();
-        chunkQueue = [];
-        chunkQueueIndex = 0;
+  try {
+    chrome.runtime.sendMessage({
+      action: 'readText',
+      text,
+      voice: currentVoice,
+      speed: currentSpeed,
+      streaming: true
+    }, () => {
+      if (chrome.runtime.lastError && audioState !== AudioState.PLAYING) {
+        const msg = chrome.runtime.lastError.message || '';
+        const needsReload = msg.includes('Extension context invalidated') ||
+                            msg.includes('Could not establish connection');
+        if (needsReload) {
+          showError('Extension was updated — please reload this page to continue.');
+          hideStatus();
+          setAudioState(AudioState.STOPPED);
+          cleanupHighlighting();
+          chunkQueue = [];
+          chunkQueueIndex = 0;
+        }
       }
-    }
-  });
+    });
+  } catch (err) {
+    // Thrown synchronously when the extension context is invalidated after a reload
+    showError('Extension was updated — please reload this page to continue.');
+    hideStatus();
+    setAudioState(AudioState.STOPPED);
+    cleanupHighlighting();
+    chunkQueue = [];
+    chunkQueueIndex = 0;
+  }
 }
 
 // ---- Main entry point for playback ----

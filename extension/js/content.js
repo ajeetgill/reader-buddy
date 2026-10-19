@@ -31,7 +31,9 @@ let isMinimized = false;
 
 let textHighlighter = null;
 let simpleTextSync = null;
-let paragraphDetector = null;
+let wordSync = null;          // real-timing word highlighter (word-sync.js)
+let lastSelectionRange = null; // range of the text the user last selected
+let pendingReadRange = null;   // range to read next (set when resuming after a speed change)
 let visualFeedbackManager = null;
 let streamingPlayer = null;
 let audioCache = null;
@@ -48,7 +50,9 @@ let userPreferences = {
   theme: 'auto',
   position: null,
   crossfadingEnabled: true,
-  initialPlaybackDelay: 500
+  initialPlaybackDelay: 0,
+  continueAfterSelection: false,
+  prefsVersion: 2
 };
 
 // Stored as its own key so widget preference saves never overwrite it.
@@ -60,7 +64,15 @@ async function loadPreferences() {
   try {
     const stored = await chrome.storage.local.get(['readerBuddyPrefs', 'readerBuddyEnabled']);
     if (stored.readerBuddyPrefs) {
-      userPreferences = { ...userPreferences, ...stored.readerBuddyPrefs };
+      const saved = { ...stored.readerBuddyPrefs };
+      // v2: the start delay default went from 500 ms to none (audio now starts
+      // after the first sentence). Only change it if it was never customised.
+      if ((saved.prefsVersion || 1) < 2) {
+        if (saved.initialPlaybackDelay === 500) saved.initialPlaybackDelay = 0;
+        saved.prefsVersion = 2;
+        chrome.storage.local.set({ readerBuddyPrefs: { ...userPreferences, ...saved } }).catch(() => {});
+      }
+      userPreferences = { ...userPreferences, ...saved };
       currentSpeed = userPreferences.speed;
       currentVoice = userPreferences.voice;
       currentVolume = userPreferences.volume;
@@ -169,11 +181,8 @@ function initializeHighlightingSystem() {
     simpleTextSync = new SimpleTextSync();
   }
 
-  if (!paragraphDetector) {
-    paragraphDetector = new ParagraphDetector();
-    paragraphDetector.initialize((text, element) => {
-      handleParagraphPlay(text, element);
-    });
+  if (!wordSync && window.WordSync) {
+    wordSync = new WordSync();
   }
 
   if (!visualFeedbackManager) {
@@ -229,25 +238,6 @@ async function initializeAudioCache() {
   }
 }
 
-// ---- Paragraph play (from paragraph detector buttons) ----
-
-function handleParagraphPlay(text, element) {
-  console.log('[Reader Buddy] Playing paragraph:', text.substring(0, 50) + '…');
-  stopAudio();
-  selectedTextCache = text;
-
-  if (!floatingWidget) {
-    const rect = element.getBoundingClientRect();
-    let x = rect.left;
-    let y = rect.top - 10;
-    if (x + 320 > window.innerWidth) x = window.innerWidth - 340;
-    if (y < 0) y = rect.bottom + 10;
-    createFloatingWidget(x + window.scrollX, y + window.scrollY);
-  }
-
-  setTimeout(() => playSelectedText(), 100);
-}
-
 // ---- Event listeners ----
 
 // Text selection → show widget
@@ -263,6 +253,8 @@ document.addEventListener('mouseup', (e) => {
       // Don't re-show after the user explicitly dismissed the widget for this text
       if (selectedText === userDismissedText) return;
       selectedTextCache = selectedText;
+      const sel = window.getSelection();
+      if (sel.rangeCount > 0) lastSelectionRange = sel.getRangeAt(0).cloneRange();
       if (floatingWidget) return;
 
       const selection = window.getSelection();
@@ -280,6 +272,52 @@ document.addEventListener('mouseup', (e) => {
     }
   }, 10);
 });
+
+// ---- Reading without selecting ----
+
+let lastContextPoint = null; // where the page was right-clicked ("Read from here")
+
+function caretAt(x, y) {
+  if (document.caretRangeFromPoint) {
+    const r = document.caretRangeFromPoint(x, y);
+    return r ? { node: r.startContainer, offset: r.startOffset } : null;
+  }
+  if (document.caretPositionFromPoint) {
+    const p = document.caretPositionFromPoint(x, y);
+    return p ? { node: p.offsetNode, offset: p.offset } : null;
+  }
+  return null;
+}
+
+function ensureWidget() {
+  if (!floatingWidget) {
+    createFloatingWidget(window.innerWidth / 2 + window.scrollX, 60 + window.scrollY);
+  }
+}
+
+function readFromPoint(point) {
+  if (!point || !point.node) {
+    showError('Couldn\'t find text there');
+    return;
+  }
+  ensureWidget();
+  startArticleRead(point.node, point.offset);
+}
+
+document.addEventListener('contextmenu', (e) => {
+  lastContextPoint = caretAt(e.clientX, e.clientY);
+}, true);
+
+// Alt (Option) + click on text: read from that sentence to the end of the article
+document.addEventListener('click', (e) => {
+  if (!extensionEnabled || !e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  if (e.target.closest && e.target.closest('.reader-buddy-widget, input, textarea, select, [contenteditable="true"]')) return;
+  const point = caretAt(e.clientX, e.clientY);
+  if (!point || point.node.nodeType !== Node.TEXT_NODE) return;
+  e.preventDefault();   // Alt+click on a link would otherwise download it
+  e.stopPropagation();
+  readFromPoint(point);
+}, true);
 
 // Global spacebar shortcut
 document.addEventListener('keydown', (e) => {
@@ -319,6 +357,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       const text = window.getSelection().toString().trim() || selectedTextCache;
       if (!text) { showError('No text selected'); return; }
       selectedTextCache = text;
+      const sel = window.getSelection();
+      if (sel.rangeCount > 0 && !sel.isCollapsed) lastSelectionRange = sel.getRangeAt(0).cloneRange();
       if (!floatingWidget) {
         createFloatingWidget(
           window.innerWidth / 2 + window.scrollX,
@@ -328,6 +368,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       playSelectedText();
       break;
     }
+    case 'readFromHere':
+      if (!extensionEnabled) return;
+      readFromPoint(lastContextPoint);
+      break;
+    case 'readPage':
+      if (!extensionEnabled) return;
+      ensureWidget();
+      startArticleRead();
+      break;
     case 'connectionStatus':
       updateConnectionStatus(request.connected);
       if (!request.connected && floatingWidget) {

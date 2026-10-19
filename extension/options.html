@@ -24,21 +24,14 @@
         </div>
       </div>
 
+      <div class="row" id="model-row" style="display:none">
+        <label for="model">Model</label>
+        <select id="model"></select>
+      </div>
+
       <div class="row">
         <label for="voice">Voice</label>
-        <select id="voice">
-          <option value="af_bella">Bella (American Female)</option>
-          <option value="af_nicole">Nicole (American Female)</option>
-          <option value="af_sarah">Sarah (American Female)</option>
-          <option value="af_sky">Sky (American Female)</option>
-          <option value="am_adam">Adam (American Male)</option>
-          <option value="am_michael">Michael (American Male)</option>
-          <option value="bf_emma">Emma (British Female)</option>
-          <option value="bf_isabella">Isabella (British Female)</option>
-          <option value="bm_george">George (British Male)</option>
-          <option value="bm_lewis">Lewis (British Male)</option>
-          <option value="af_heart">Heart (American Female)</option>
-        </select>
+        <select id="voice"></select>
       </div>
 
       <div class="row">
@@ -72,6 +65,11 @@
       </div>
 
       <div class="row">
+        <label for="continue-after">Keep reading after the selection</label>
+        <input type="checkbox" id="continue-after">
+      </div>
+
+      <div class="row">
         <label for="initial-delay">Initial delay</label>
         <select id="initial-delay">
           <option value="0">None</option>
@@ -95,6 +93,7 @@
 
   <div id="saved-toast" class="toast" aria-live="polite">Settings saved</div>
 
+  <script src="js/voices.js"></script>
   <script src="js/options.js"></script>
 </body>
 </html>

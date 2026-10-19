@@ -1,6 +1,7 @@
 document.addEventListener('DOMContentLoaded', async () => {
   const statusDiv    = document.getElementById('status');
   const readButton   = document.getElementById('read-selection');
+  const pageButton   = document.getElementById('read-page');
   const stopButton   = document.getElementById('stop-reading');
   const enableToggle = document.getElementById('enabled-toggle');
   const optionsLink  = document.getElementById('open-options');
@@ -17,12 +18,22 @@ document.addEventListener('DOMContentLoaded', async () => {
       statusDiv.textContent = 'Server not running';
       statusDiv.className = 'status error';
       readButton.disabled = true;
+      pageButton.disabled = true;
     }
   } catch {
     statusDiv.textContent = 'Server not running';
     statusDiv.className = 'status error';
     readButton.disabled = true;
+    pageButton.disabled = true;
   }
+
+  pageButton.addEventListener('click', async () => {
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (tab) chrome.tabs.sendMessage(tab.id, { action: 'readPage' });
+    } catch { /* tab query failed */ }
+    window.close();
+  });
 
   enableToggle.addEventListener('change', async () => {
     await chrome.storage.local.set({ readerBuddyEnabled: enableToggle.checked });

@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
+"""Reader Buddy TTS server.
+
+WebSocket on ws://localhost:8001 streams speech to the extension; a small
+Flask app on http://localhost:8000/health reports status. Speech comes from
+pluggable engines (see engines/): Kokoro by default, Supertonic 3 if installed.
+"""
 import os
-import io
+import re
 import json
 import base64
 import asyncio
 import logging
 import websockets
-import struct
 from flask import Flask, jsonify
 from flask_cors import CORS
 import numpy as np
-from kokoro import KPipeline
-from threading import Thread
-import re
+from threading import Thread, Lock, Event
 import pysbd
+
+import engines
+from engines import OUTPUT_SAMPLE_RATE, resample
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -27,8 +33,9 @@ CORS(app, resources={
     }
 })
 
-# TTS pipeline instance
-tts_pipeline = None
+# Models aren't built for concurrent calls, and parallel requests would only
+# fight for the CPU anyway — one synthesis step at a time.
+_synth_lock = Lock()
 
 # Batch size configuration
 # Adjust these values to control audio cohesion vs initial latency trade-off
@@ -42,15 +49,6 @@ BATCH_CONFIG = {
     'short_sentence_threshold': 10  # Words - sentences shorter than this are grouped
 }
 
-def get_tts_pipeline():
-    """Get or create the TTS pipeline"""
-    global tts_pipeline
-    if tts_pipeline is None:
-        logger.info("Loading TTS pipeline...")
-        tts_pipeline = KPipeline(lang_code='a')  # American English
-        logger.info("TTS pipeline loaded successfully")
-    return tts_pipeline
-
 @app.route('/health', methods=['GET'])
 def health():
     """Health check endpoint"""
@@ -58,13 +56,18 @@ def health():
         "status": "ok",
         "service": "Reader Buddy TTS Backend (Streaming WebSocket)",
         "websocket": True,
-        "streaming": True
+        "streaming": True,
+        "engines": [e.name for e in engines.load_engines().values()]
     })
 
-def split_into_sentences(text):
+def split_into_sentences(text, lang=None):
     """Split text into sentences using advanced boundary detection"""
     # Initialize pySBD segmenter with proper language support
-    seg = pysbd.Segmenter(language="en", clean=False)
+    code = (lang or 'en').lower().split('-')[0].split('_')[0]
+    try:
+        seg = pysbd.Segmenter(language=code, clean=False)
+    except ValueError:
+        seg = pysbd.Segmenter(language="en", clean=False)
     
     # Use pySBD to segment text into sentences
     # This handles abbreviations, URLs, numbers, etc. automatically
@@ -95,7 +98,7 @@ def group_sentences_into_chunks(sentences, is_first_batch=False):
     if is_first_batch:
         max_words = min(50, max_words)  # Cap first batch at 50 words
     
-    for sentence in sentences:
+    for idx, sentence in enumerate(sentences):
         word_count = len(sentence.split())
         
         # If adding this sentence would exceed max words and we have content
@@ -118,7 +121,9 @@ def group_sentences_into_chunks(sentences, is_first_batch=False):
             if (sentence.endswith('?') or 
                 sentence.endswith('.') and current_word_count >= min_words):
                 # Don't break if next sentence is very short (like "Yes." or "No.")
-                next_idx = sentences.index(sentence) + 1
+                # (use the position, not sentences.index(): repeated sentences
+                # would find the first copy, and index() is O(n) per sentence)
+                next_idx = idx + 1
                 if next_idx < len(sentences):
                     next_sentence = sentences[next_idx]
                     next_word_count = len(next_sentence.split())
@@ -139,16 +144,126 @@ def group_sentences_into_chunks(sentences, is_first_batch=False):
     
     return chunks
 
-async def handle_tts_streaming(websocket, message):
-    """Handle TTS request with streaming audio"""
+# ---------------------------------------------------------------------------
+# Fast start: the first audio should arrive after one sentence, not a whole
+# chunk. Chunks ramp up (one sentence, then ~40 words, then normal size) and
+# text is split into sentences a paragraph at a time while audio is generated.
+# ---------------------------------------------------------------------------
+FIRST_CHUNK_WORDS = (6, 30)     # (at least, at most) words in the first chunk
+SECOND_CHUNK_WORDS = (40, 60)
+STREAM_EACH_SEGMENT_SECONDS = 20.0  # send every generated piece until this much audio is out
+MAX_PARAGRAPH_CHARS = 1500      # longer paragraphs are cut into pieces for the splitter
+
+_ROUGH_SENTENCE_END = re.compile(r'(?<=[.!?])\s+(?=["“(\[]?[A-Z0-9])')
+
+
+def take_sentences(sentences, min_words, max_words):
+    """Take sentences from the front until min_words is reached (always at
+    least one sentence, never more than max_words after the first)."""
+    head, n = [], 0
+    for s in sentences:
+        w = len(s.split())
+        if head and (n >= min_words or n + w > max_words):
+            break
+        head.append(s)
+        n += w
+    return head, sentences[len(head):]
+
+
+def split_first_clause(sentence, min_words=6, max_words=16):
+    """For a long opening sentence, return (first clause, rest) split at a
+    comma/semicolon/colon between min_words and max_words, else (sentence, None).
+    Kokoro pauses at that punctuation anyway, so it sounds the same."""
+    words = sentence.split()
+    if len(words) <= max_words:
+        return sentence, None
+    for i in range(min_words - 1, min(max_words, len(words) - min_words)):
+        if words[i][-1:] in ',;:':
+            return ' '.join(words[:i + 1]), ' '.join(words[i + 1:])
+    return sentence, None
+
+
+def text_pieces(text):
+    """Paragraphs, with very long ones cut at rough sentence ends so the
+    (slow) sentence splitter never has to process a huge block up front."""
+    for para in re.split(r'\n+', text):
+        para = para.strip()
+        if not para:
+            continue
+        if len(para) <= MAX_PARAGRAPH_CHARS:
+            yield para
+            continue
+        piece = ''
+        for part in _ROUGH_SENTENCE_END.split(para):
+            if piece and len(piece) + len(part) > MAX_PARAGRAPH_CHARS:
+                yield piece
+                piece = part
+            else:
+                piece = f'{piece} {part}'.strip()
+        if piece:
+            yield piece
+
+
+def estimate_sentences(text):
+    return max(1, len(re.findall(r'[.!?](?:\s|$)', text)))
+
+
+# Remember the engine in use so the next server start warms up the right one
+LAST_ENGINE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.last_engine')
+
+
+def warm_up():
+    """Load the last-used model and run a tiny synthesis, so the first real
+    read doesn't pay for model loading and the slow first run."""
     try:
-        data = json.loads(message)
+        available = engines.load_engines()
+        last = None
+        try:
+            with open(LAST_ENGINE_FILE) as f:
+                last = f.read().strip()
+        except OSError:
+            pass
+        engine = available.get(last) or available.get(engines.DEFAULT_ENGINE) or next(iter(available.values()))
+        logger.info(f"Warming up {engine.name}...")
+        with _synth_lock:
+            engines.use_only(engine)
+            for _ in engine.synthesize(['Ready.'], engine.default_voice(), 1.0, 'en'):
+                pass
+        logger.info(f"{engine.name} ready")
+    except Exception as e:
+        logger.warning(f"Warm-up failed (the first read will be slower): {e}")
+
+
+def _activate(engine):
+    """One model in memory at a time; waits for any step in progress."""
+    with _synth_lock:
+        engines.use_only(engine)
+    try:
+        with open(LAST_ENGINE_FILE, 'w') as f:
+            f.write(engine.id)
+    except OSError:
+        pass
+
+
+def _next_segment(gen):
+    """Run one engine step (blocking) — called via asyncio.to_thread."""
+    with _synth_lock:
+        return next(gen, None)
+
+
+async def handle_tts_streaming(websocket, data, cancel_event):
+    """Stream speech for one request.
+
+    Synthesis runs in a worker thread one engine step at a time, so the event
+    loop stays free (pings, other requests, cancel messages) and a cancel takes
+    effect after the current step instead of after the whole text.
+    """
+    request_id = data.get('requestId', '')
+    try:
         text = data.get('text', '')
-        voice = data.get('voice', 'af_bella')
-        speed = data.get('speed', 1.0)
-        request_id = data.get('requestId', '')
-        streaming = data.get('streaming', True)
-        
+        speed = float(data.get('speed', 1.0) or 1.0)
+        lang = data.get('lang')
+
         if not text:
             await websocket.send(json.dumps({
                 'type': 'error',
@@ -156,240 +271,209 @@ async def handle_tts_streaming(websocket, message):
                 'requestId': request_id
             }))
             return
-        
-        logger.info(f"TTS streaming request - Voice: {voice}, Speed: {speed}, Text length: {len(text)}")
-        
-        # Validate voice
-        valid_voices = ['af_bella', 'af_nicole', 'af_sarah', 'af_sky', 'am_adam', 
-                       'am_michael', 'bf_emma', 'bf_isabella', 'bm_george', 
-                       'bm_lewis', 'af_heart']
-        if voice not in valid_voices:
-            logger.warning(f"Invalid voice '{voice}', defaulting to 'af_bella'")
-            voice = 'af_bella'
-        
-        # Get TTS pipeline
-        pipeline = get_tts_pipeline()
-        
-        if streaming:
-            # Send stream start message
-            await websocket.send(json.dumps({
-                'type': 'stream_start',
-                'requestId': request_id,
-                'sampleRate': 24000,
-                'channels': 1,
-                'format': 'pcm16',
-                'totalSentences': len(split_into_sentences(text))
-            }))
-            
-            # Multi-sentence streaming for better prosody and natural flow
-            sentences = split_into_sentences(text)
-            
-            # Group sentences into intelligent chunks
-            all_chunks = group_sentences_into_chunks(sentences)
-            
-            chunk_index = 0
-            total_samples = 0
-            processed_chunks = 0
-            
-            logger.info(f"Text split into {len(sentences)} sentences, grouped into {len(all_chunks)} chunks")
-            
-            for chunk_sentences in all_chunks:
-                # Join sentences with proper spacing for natural flow
-                batch_text = ' '.join(chunk_sentences)
-                
-                if not batch_text.strip():
-                    processed_chunks += 1
-                    continue
-                
-                word_count = len(batch_text.split())
-                logger.info(f"Processing chunk {processed_chunks}: {len(chunk_sentences)} sentences, {word_count} words")
-                
-                # Generate audio for this batch
-                batch_samples = []
-                
-                try:
-                    for result in pipeline(batch_text, voice=voice, speed=speed):
-                        if result.output and result.output.audio is not None:
-                            audio_chunk = result.output.audio.cpu().numpy()
-                            batch_samples.append(audio_chunk)
-                            
-                            # Stream chunks as they're generated for long batches
-                            if len(batch_samples) >= 5:  # Every 5 chunks
-                                combined_chunk = np.concatenate(batch_samples)
-                                batch_samples = []
-                                
-                                # Convert to PCM16
-                                audio_int16 = (combined_chunk * 32767).astype(np.int16)
-                                audio_bytes = audio_int16.tobytes()
-                                
-                                # Send audio chunk
-                                await websocket.send(json.dumps({
-                                    'type': 'audio_chunk',
-                                    'requestId': request_id,
-                                    'chunk': base64.b64encode(audio_bytes).decode('utf-8'),
-                                    'chunkIndex': chunk_index,
-                                    'chunkNumber': processed_chunks,
-                                    'totalChunks': len(all_chunks),
-                                    'samples': len(audio_int16)
-                                }))
-                                
-                                chunk_index += 1
-                                total_samples += len(audio_int16)
-                    
-                    # Send remaining samples for this batch
-                    if batch_samples:
-                        combined_chunk = np.concatenate(batch_samples)
-                        audio_int16 = (combined_chunk * 32767).astype(np.int16)
-                        audio_bytes = audio_int16.tobytes()
-                        
-                        await websocket.send(json.dumps({
-                            'type': 'audio_chunk',
-                            'requestId': request_id,
-                            'chunk': base64.b64encode(audio_bytes).decode('utf-8'),
-                            'chunkIndex': chunk_index,
-                            'chunkNumber': processed_chunks,
-                            'totalChunks': len(all_chunks),
-                            'samples': len(audio_int16),
-                            'batchComplete': True
-                        }))
-                        
-                        chunk_index += 1
-                        total_samples += len(audio_int16)
-                        
-                except Exception as e:
-                    logger.error(f"Error processing chunk {processed_chunks}: {str(e)}")
-                    # Continue with next chunk
-                
-                processed_chunks += 1
-            
-            # Send stream end message
-            await websocket.send(json.dumps({
-                'type': 'stream_end',
-                'requestId': request_id,
-                'totalChunks': chunk_index,
-                'totalSamples': total_samples,
-                'duration': total_samples / 24000.0  # Duration in seconds
-            }))
-            
-            logger.info(f"Streaming completed: {chunk_index} chunks, {total_samples} samples")
-            
-        else:
-            # Fall back to non-streaming mode for compatibility
-            await handle_tts_request(websocket, message)
-            
-    except Exception as e:
-        logger.error(f"Streaming error: {str(e)}")
+
+        engine, voice = engines.resolve_voice(data.get('voice', ''))
+        await asyncio.to_thread(_activate, engine)
+        effective_speed = engine.effective_speed(speed)
+        logger.info(f"TTS streaming request {request_id} - {engine.name} voice {voice}, "
+                    f"speed {speed}{f' (capped to {effective_speed})' if effective_speed != speed else ''}, "
+                    f"lang {lang or '-'}, text length {len(text)}")
+
         await websocket.send(json.dumps({
-            'type': 'error',
-            'error': f'Streaming failed: {str(e)}',
-            'requestId': request_id
+            'type': 'stream_start',
+            'requestId': request_id,
+            'sampleRate': OUTPUT_SAMPLE_RATE,
+            'channels': 1,
+            'format': 'pcm16',
+            'totalSentences': estimate_sentences(text),
+            'wordTimings': True,
+            'timing': 'exact' if engine.exact_timings else 'estimated',
+            'engine': engine.id,
+            'engineName': engine.name,
+            'speed': speed,
+            'effectiveSpeed': effective_speed
         }))
 
-async def handle_tts_request(websocket, message):
-    """Handle non-streaming TTS request (fallback)"""
-    try:
-        data = json.loads(message)
-        text = data.get('text', '')
-        voice = data.get('voice', 'af_bella')
-        speed = data.get('speed', 1.0)
-        request_id = data.get('requestId', '')
-        
-        if not text:
+        chunk_index = 0
+        total_samples = 0
+        logger.info("Streaming with word timings; splitting text as it goes")
+
+        async def send_audio(samples_list, words, processed_chunks, batch_complete=False):
+            nonlocal chunk_index, total_samples
+            if not words:
+                logger.warning(f"Chunk {chunk_index}: no word timings for this audio")
+            combined = np.concatenate(samples_list)
+            audio_int16 = (np.clip(combined, -1.0, 1.0) * 32767).astype(np.int16)
+            msg = {
+                'type': 'audio_chunk',
+                'requestId': request_id,
+                'chunk': base64.b64encode(audio_int16.tobytes()).decode('utf-8'),
+                'chunkIndex': chunk_index,
+                'chunkNumber': processed_chunks,
+                'totalChunks': None,  # not known up front any more
+                'samples': len(audio_int16),
+                # Word timings in seconds relative to the start of THIS chunk
+                'words': words
+            }
+            if batch_complete:
+                msg['batchComplete'] = True
+            await websocket.send(json.dumps(msg))
+            chunk_index += 1
+            total_samples += len(audio_int16)
+
+        processed_chunks = 0
+        for piece in text_pieces(text):
+            if cancel_event.is_set():
+                break
+            sentences = await asyncio.to_thread(split_into_sentences, piece, lang)
+            plan = []
+            while sentences and processed_chunks + len(plan) < 2:
+                first = processed_chunks + len(plan) == 0
+                if first:
+                    clause, rest = split_first_clause(sentences[0])
+                    if rest:
+                        sentences = [clause, rest] + sentences[1:]
+                limits = FIRST_CHUNK_WORDS if first else SECOND_CHUNK_WORDS
+                head, sentences = take_sentences(sentences, *limits)
+                if first and len(head) > 1 and head[0].endswith((',', ';', ':')):
+                    sentences = head[1:] + sentences   # just the clause, rest goes next
+                    head = head[:1]
+                plan.append(head)
+            if sentences:
+                plan += group_sentences_into_chunks(sentences)
+
+            for chunk_sentences in plan:
+                if cancel_event.is_set():
+                    break
+                if not ' '.join(chunk_sentences).strip():
+                    continue
+
+                logger.info(f"Processing chunk {processed_chunks}: {len(chunk_sentences)} sentences, "
+                            f"{len(' '.join(chunk_sentences).split())} words")
+
+                batch_samples = []
+                batch_words = []
+                batch_seconds = 0.0
+                try:
+                    gen = engine.synthesize(chunk_sentences, voice, effective_speed, lang)
+                    while not cancel_event.is_set():
+                        segment = await asyncio.to_thread(_next_segment, gen)
+                        if segment is None or cancel_event.is_set():
+                            break
+                        audio = np.asarray(segment.audio, dtype=np.float32).reshape(-1)
+                        if audio.size == 0:
+                            continue
+                        if engine.sample_rate != OUTPUT_SAMPLE_RATE:
+                            audio = resample(audio, engine.sample_rate, OUTPUT_SAMPLE_RATE)
+                        for w in segment.words:
+                            batch_words.append({
+                                'text': w['text'],
+                                'start': round(batch_seconds + w['start'], 3),
+                                'end': round(batch_seconds + w['end'], 3),
+                            })
+                        batch_samples.append(audio)
+                        batch_seconds += len(audio) / OUTPUT_SAMPLE_RATE
+
+                        # Early on, send every piece as soon as it exists (fast
+                        # start); later, every 5 pieces (fewer, larger messages)
+                        early = total_samples / OUTPUT_SAMPLE_RATE < STREAM_EACH_SEGMENT_SECONDS
+                        if len(batch_samples) >= (1 if early else 5):
+                            await send_audio(batch_samples, batch_words, processed_chunks)
+                            batch_samples, batch_words, batch_seconds = [], [], 0.0
+
+                    if batch_samples and not cancel_event.is_set():
+                        await send_audio(batch_samples, batch_words, processed_chunks, batch_complete=True)
+                except websockets.exceptions.ConnectionClosed:
+                    raise
+                except Exception as e:
+                    logger.exception(f"Error processing chunk {processed_chunks} with {engine.name}: {e}")
+                    if chunk_index == 0:
+                        # Nothing played yet: tell the user instead of going quiet
+                        await websocket.send(json.dumps({
+                            'type': 'error',
+                            'error': f'{engine.name} failed: {e}',
+                            'requestId': request_id
+                        }))
+                        return
+                    # Otherwise continue with the next chunk
+
+                processed_chunks += 1
+
+        if cancel_event.is_set():
+            logger.info(f"Request {request_id} cancelled after {chunk_index} chunks")
             await websocket.send(json.dumps({
-                'type': 'error',
-                'error': 'No text provided',
+                'type': 'stream_cancelled',
                 'requestId': request_id
             }))
             return
-        
-        logger.info(f"TTS request - Voice: {voice}, Speed: {speed}, Text length: {len(text)}")
-        
-        # Get TTS pipeline
-        pipeline = get_tts_pipeline()
-        
-        # Generate speech
-        audio_samples = []
-        for result in pipeline(text, voice=voice, speed=speed):
-            if result.output and result.output.audio is not None:
-                audio_samples.append(result.output.audio.cpu().numpy())
-        
-        if not audio_samples:
-            raise ValueError("No audio generated")
-        
-        # Concatenate all audio samples
-        audio_data = np.concatenate(audio_samples)
-        
-        # Convert to PCM16 and then base64
-        audio_int16 = (audio_data * 32767).astype(np.int16)
-        audio_bytes = audio_int16.tobytes()
-        audio_base64 = base64.b64encode(audio_bytes).decode('utf-8')
-        
-        # Send audio data back to client
+
         await websocket.send(json.dumps({
-            'type': 'audio',
-            'audio': audio_base64,
+            'type': 'stream_end',
             'requestId': request_id,
-            'text': text,
-            'format': 'pcm16',
-            'sampleRate': 24000,
-            'samples': len(audio_int16)
+            'totalChunks': chunk_index,
+            'totalSamples': total_samples,
+            'duration': total_samples / float(OUTPUT_SAMPLE_RATE)
         }))
-        
-        logger.info(f"Audio generated successfully, size: {len(audio_bytes)} bytes")
-            
+        logger.info(f"Streaming completed: {chunk_index} chunks, {total_samples} samples")
+
+    except websockets.exceptions.ConnectionClosed:
+        logger.info(f"Connection closed during request {request_id}")
     except Exception as e:
-        logger.error(f"Request handling error: {str(e)}")
-        await websocket.send(json.dumps({
-            'type': 'error',
-            'error': f'Request failed: {str(e)}',
-            'requestId': request_id
-        }))
+        logger.exception(f"Streaming error: {e}")
+        try:
+            await websocket.send(json.dumps({
+                'type': 'error',
+                'error': f'Streaming failed: {str(e)}',
+                'requestId': request_id
+            }))
+        except websockets.exceptions.ConnectionClosed:
+            pass
+
 
 async def handle_websocket(websocket):
     """Handle WebSocket connections"""
     logger.info(f"Client connected from {websocket.remote_address}")
-    
+
+    # requestId -> (task, cancel_event) for requests running on this connection
+    active = {}
+
+    def start_request(data):
+        request_id = data.get('requestId', '')
+        cancel_event = Event()
+        task = asyncio.create_task(handle_tts_streaming(websocket, data, cancel_event))
+        active[request_id] = (task, cancel_event)
+        task.add_done_callback(lambda _t, rid=request_id: active.pop(rid, None))
+
     try:
-        # Send connection confirmation
         await websocket.send(json.dumps({
             'type': 'connected',
             'message': 'Connected to TTS streaming server',
-            'features': ['streaming', 'sentence-based', 'pcm16']
+            'features': ['streaming', 'sentence-based', 'pcm16', 'word-timings', 'cancel', 'engines']
         }))
-        
-        # Handle messages
+
         async for message in websocket:
             try:
                 data = json.loads(message)
                 msg_type = data.get('type', '')
-                
+
                 if msg_type == 'tts':
-                    # Check if client supports streaming
-                    if data.get('streaming', False):
-                        await handle_tts_streaming(websocket, message)
-                    else:
-                        await handle_tts_request(websocket, message)
+                    # Always streams; older clients' non-streaming flag is ignored
+                    start_request(data)
+                elif msg_type == 'cancel':
+                    ids = data.get('requestIds') or [data.get('requestId', '')]
+                    for rid in ids:
+                        entry = active.get(rid)
+                        if entry:
+                            logger.info(f"Cancelling request {rid}")
+                            entry[1].set()
                 elif msg_type == 'ping':
                     await websocket.send(json.dumps({'type': 'pong'}))
                 elif msg_type == 'get_voices':
-                    voices = [
-                        {'id': 'af_bella', 'name': 'Bella (American Female)'},
-                        {'id': 'af_nicole', 'name': 'Nicole (American Female)'},
-                        {'id': 'af_sarah', 'name': 'Sarah (American Female)'},
-                        {'id': 'af_sky', 'name': 'Sky (American Female)'},
-                        {'id': 'am_adam', 'name': 'Adam (American Male)'},
-                        {'id': 'am_michael', 'name': 'Michael (American Male)'},
-                        {'id': 'bf_emma', 'name': 'Emma (British Female)'},
-                        {'id': 'bf_isabella', 'name': 'Isabella (British Female)'},
-                        {'id': 'bm_george', 'name': 'George (British Male)'},
-                        {'id': 'bm_lewis', 'name': 'Lewis (British Male)'},
-                        {'id': 'af_heart', 'name': 'Heart (American Female)'}
-                    ]
                     await websocket.send(json.dumps({
                         'type': 'voices',
-                        'voices': voices
+                        'voices': engines.list_voices()
                     }))
-                    
+
             except json.JSONDecodeError:
                 await websocket.send(json.dumps({
                     'type': 'error',
@@ -397,26 +481,38 @@ async def handle_websocket(websocket):
                 }))
             except Exception as e:
                 logger.error(f"Message handling error: {str(e)}")
-                
+
     except websockets.exceptions.ConnectionClosed:
         logger.info(f"Client disconnected from {websocket.remote_address}")
     except Exception as e:
         logger.error(f"WebSocket error: {str(e)}")
+    finally:
+        # Stop any synthesis still running for this client
+        for _task, cancel_event in list(active.values()):
+            cancel_event.set()
+
 
 def run_flask():
     """Run Flask server for health checks"""
-    app.run(host='0.0.0.0', port=8000, debug=False)
+    # localhost only: nothing else on your network needs to reach this
+    app.run(host='127.0.0.1', port=8000, debug=False)
+
 
 async def main():
     """Main async function"""
+    engines.load_engines()
+    # Load + warm the model in the background; requests that arrive first wait for it
+    Thread(target=warm_up, daemon=True).start()
+
     # Start Flask in a separate thread for health checks
     flask_thread = Thread(target=run_flask, daemon=True)
     flask_thread.start()
-    
+
     # Start WebSocket server
     logger.info("Starting WebSocket streaming server on ws://localhost:8001")
     async with websockets.serve(handle_websocket, "localhost", 8001):
         await asyncio.Future()  # Run forever
+
 
 if __name__ == '__main__':
     logger.info("Starting Reader Buddy WebSocket streaming server...")

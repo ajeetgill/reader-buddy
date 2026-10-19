@@ -1,0 +1,3 @@
+# Optional engine: Supertonic 3 (31 languages, ONNX Runtime on CPU)
+# Install with ./install_supertonic.sh
+supertonic

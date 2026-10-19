@@ -18,7 +18,9 @@
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
+      "matches": [
+        "<all_urls>"
+      ],
       "js": [
         "js/icons/lucide-icons.js",
         "js/audio-cache-manager.js",
@@ -26,13 +28,18 @@
         "js/streaming-audio-player.js",
         "js/text-highlighter.js",
         "js/simple-text-sync.js",
-        "js/paragraph-detector.js",
         "js/visual-feedback.js",
+        "js/voices.js",
         "js/widget-ui.js",
+        "js/word-sync.js",
+        "js/read-timeline.js",
+        "js/article-finder.js",
         "js/audio-playback.js",
         "js/content.js"
       ],
-      "css": ["css/content.css"]
+      "css": [
+        "css/content.css"
+      ]
     }
   ],
   "commands": {
@@ -42,6 +49,13 @@
         "mac": "Alt+Shift+R"
       },
       "description": "Read selected text aloud"
+    },
+    "read-page": {
+      "suggested_key": {
+        "default": "Alt+Shift+P",
+        "mac": "Alt+Shift+P"
+      },
+      "description": "Read this page"
     }
   },
   "options_ui": {

@@ -31,6 +31,7 @@ function initializeWebSocket() {
     socket.onopen = () => {
       console.log('WebSocket connected');
       isConnected = true;
+      try { socket.send(JSON.stringify({ type: 'get_voices' })); } catch {}
       
       // Reset reconnection state on successful connection
       reconnectAttempts = 0;
@@ -82,7 +83,9 @@ function initializeWebSocket() {
         
         switch (data.type) {
           case 'connected':
-            console.log('Server confirmed connection');
+            serverHasWordTimings = Array.isArray(data.features) && data.features.includes('word-timings');
+            console.log('Server confirmed connection', data.features,
+              serverHasWordTimings ? '' : '— OLD SERVER: restart it to get word highlighting and cancel');
             break;
             
           case 'stream_start':
@@ -104,9 +107,17 @@ function initializeWebSocket() {
           case 'error':
             handleErrorResponse(data);
             break;
+
+          case 'stream_cancelled':
+            // Server stopped synthesis after a cancel; session already dropped
+            streamingSessions.delete(data.requestId);
+            pendingRequests.delete(data.requestId);
+            break;
             
           case 'voices':
-            // Handle voices response if needed
+            availableVoices = Array.isArray(data.voices) ? data.voices : null;
+            voiceWaiters.splice(0).forEach(fn => fn(availableVoices));
+            console.log('Voices from server:', availableVoices ? availableVoices.length : 0);
             break;
         }
       } catch (error) {
@@ -170,6 +181,13 @@ function scheduleReconnect() {
   }, delayWithJitter);
 }
 
+// Set from the server's 'connected' message
+let serverHasWordTimings = false;
+
+// Voice list from the server (all installed engines); see js/voices.js
+let availableVoices = null;
+const voiceWaiters = [];
+
 // Handle stream start message
 function handleStreamStart(data) {
   const { requestId, sampleRate, channels, format, totalSentences } = data;
@@ -199,7 +217,12 @@ function handleStreamStart(data) {
     requestId: requestId,
     sampleRate: sampleRate,
     format: format,
-    totalSentences: totalSentences
+    totalSentences: totalSentences,
+    wordTimings: data.wordTimings === true,
+    timing: data.timing,
+    engineName: data.engineName,
+    speed: data.speed,
+    effectiveSpeed: data.effectiveSpeed
   }).catch(error => {
     console.error('Failed to notify tab of stream start:', error);
   });
@@ -209,7 +232,7 @@ function handleStreamStart(data) {
 
 // Handle audio chunk message
 function handleAudioChunk(data) {
-  const { requestId, chunk, chunkIndex, batchStart, batchEnd, samples, batchComplete } = data;
+  const { requestId, chunk, chunkIndex, batchStart, batchEnd, samples, batchComplete, words } = data;
   const session = streamingSessions.get(requestId);
   
   if (!session) {
@@ -226,7 +249,8 @@ function handleAudioChunk(data) {
     batchStart: batchStart,
     batchEnd: batchEnd,
     samples: samples,
-    batchComplete: batchComplete
+    batchComplete: batchComplete,
+    words: words || []
   }).catch(error => {
     console.error('Failed to send audio chunk to tab:', error);
   });
@@ -321,6 +345,30 @@ function handleErrorResponse(data) {
   streamingSessions.delete(data.requestId);
 }
 
+// Drop a tab's in-flight requests locally and ask the server to stop
+// synthesizing them, so it doesn't keep burning CPU on audio nobody hears.
+function cancelTabRequests(tabId) {
+  const ids = [];
+  for (const [requestId, req] of pendingRequests) {
+    if (req.tabId === tabId) ids.push(requestId);
+  }
+  for (const [requestId, session] of streamingSessions) {
+    if (session.tabId === tabId && !ids.includes(requestId)) ids.push(requestId);
+  }
+  ids.forEach(id => {
+    pendingRequests.delete(id);
+    streamingSessions.delete(id);
+  });
+  if (ids.length && isConnected && socket && socket.readyState === WebSocket.OPEN) {
+    try {
+      socket.send(JSON.stringify({ type: 'cancel', requestIds: ids }));
+      console.log('Sent cancel for', ids);
+    } catch (error) {
+      console.error('Failed to send cancel:', error);
+    }
+  }
+}
+
 // Listen for messages from content scripts
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'readText') {
@@ -335,6 +383,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       return;
     }
     
+    // A tab only ever plays one read at a time: stop whatever it had going
+    cancelTabRequests(sender.tab.id);
+
     // Generate unique request ID
     const requestId = `${sender.tab.id}_${Date.now()}`;
     
@@ -353,6 +404,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       text: request.text,
       voice: request.voice || 'af_bella',
       speed: request.speed || 1.0,
+      lang: request.lang || undefined,
       requestId: requestId,
       streaming: useStreaming
     };
@@ -367,6 +419,24 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         error: 'Failed to send request to server'
       });
     }
+  } else if (request.action === 'getVoices') {
+    if (availableVoices) {
+      sendResponse({ voices: availableVoices });
+      return;
+    }
+    // Not fetched yet: ask the server, answer when it replies (or after 3 s)
+    let answered = false;
+    const answer = (voices) => {
+      if (answered) return;
+      answered = true;
+      sendResponse({ voices: voices || null });
+    };
+    voiceWaiters.push(answer);
+    setTimeout(() => answer(null), 3000);
+    if (isConnected && socket && socket.readyState === WebSocket.OPEN) {
+      try { socket.send(JSON.stringify({ type: 'get_voices' })); } catch {}
+    }
+    return true; // respond asynchronously
   } else if (request.action === 'checkBackend') {
     // Check backend health
     fetch(`${BACKEND_URL}/health`)
@@ -379,17 +449,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       });
     return true; // Keep message channel open for async response
   } else if (request.action === 'stopReading') {
-    // Handle stop request
+    // Content script already stopped its audio; cancel server-side work.
+    // (No stopAudio echo back to the tab — that would loop.)
     if (sender.tab && sender.tab.id) {
-      chrome.tabs.sendMessage(sender.tab.id, { action: 'stopAudio' });
-      
-      // Cancel any active streaming sessions for this tab
-      for (const [requestId, session] of streamingSessions) {
-        if (session.tabId === sender.tab.id) {
-          streamingSessions.delete(requestId);
-          pendingRequests.delete(requestId);
-        }
-      }
+      cancelTabRequests(sender.tab.id);
     }
   }
 });
@@ -416,11 +479,23 @@ chrome.runtime.onInstalled.addListener((details) => {
     console.log('Reader Buddy updated!');
   }
   
-  // Create context menu item
-  chrome.contextMenus.create({
-    id: 'reader-buddy-read',
-    title: 'Read with Reader Buddy',
-    contexts: ['selection']
+  // Context menu items (removeAll first: they survive extension updates)
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: 'reader-buddy-read',
+      title: 'Read with Reader Buddy',
+      contexts: ['selection']
+    });
+    chrome.contextMenus.create({
+      id: 'reader-buddy-read-from-here',
+      title: 'Read from here',
+      contexts: ['page', 'link']
+    });
+    chrome.contextMenus.create({
+      id: 'reader-buddy-read-page',
+      title: 'Read this page',
+      contexts: ['page', 'link']
+    });
   });
 });
 
@@ -428,20 +503,23 @@ chrome.runtime.onInstalled.addListener((details) => {
 chrome.commands.onCommand.addListener((command, tab) => {
   if (command === 'read-selection' && tab?.id) {
     chrome.tabs.sendMessage(tab.id, { action: 'readSelectedText' });
+  } else if (command === 'read-page' && tab?.id) {
+    chrome.tabs.sendMessage(tab.id, { action: 'readPage' });
   }
 });
 
 // Handle context menu clicks
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId === 'reader-buddy-read' && info.selectionText) {
-    // Send selected text to content script
-    chrome.tabs.sendMessage(tab.id, {
-      action: 'readSelection',
-      text: info.selectionText
-    }).catch(error => {
-      console.error('Failed to send message to content script:', error);
-    });
-  }
+  if (!tab || !tab.id) return;
+  const action = {
+    'reader-buddy-read': 'readSelectedText',
+    'reader-buddy-read-from-here': 'readFromHere',
+    'reader-buddy-read-page': 'readPage'
+  }[info.menuItemId];
+  if (!action) return;
+  chrome.tabs.sendMessage(tab.id, { action }, { frameId: info.frameId || 0 }).catch(error => {
+    console.error('Failed to send message to content script:', error);
+  });
 });
 
 // Export for debugging
@@ -449,4 +527,8 @@ self.getConnectionStatus = () => ({
   connected: isConnected,
   pendingRequests: pendingRequests.size,
   streamingSessions: streamingSessions.size
+});
+// Closing a tab cancels whatever the server was still generating for it
+chrome.tabs.onRemoved.addListener((tabId) => {
+  cancelTabRequests(tabId);
 });

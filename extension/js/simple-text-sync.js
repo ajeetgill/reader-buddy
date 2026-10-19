@@ -47,7 +47,7 @@ class SimpleTextSync {
   // Split text into sentences
   splitIntoSentences(text) {
     // Simple sentence splitting - can be enhanced later
-    const sentences = text.match(/[^.!?]+[.!?]+/g) || [text];
+    const sentences = text.match(/[^.!?]+[.!?]*["'”’)\]]*/g) || [text];
     return sentences.map(s => s.trim()).filter(s => s.length > 0);
   }
 

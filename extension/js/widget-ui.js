@@ -1,5 +1,14 @@
 // widget-ui.js — Widget creation, lifecycle, and UI updates for Reader Buddy
 
+// Keep --range-fill in sync so the CSS gradient fill aligns with the thumb
+function syncRangeStyle(input) {
+  const min = parseFloat(input.min) || 0;
+  const max = parseFloat(input.max) || 1;
+  const val = parseFloat(input.value) || 0;
+  const pct = ((val - min) / (max - min)) * 100;
+  input.style.setProperty('--range-fill', `${pct}%`);
+}
+
 // Create the floating TTS control widget near the text selection
 function createFloatingWidget(x, y) {
   removeFloatingWidget();
@@ -105,21 +114,13 @@ function createFloatingWidget(x, y) {
                 <span class="speed-value">${currentSpeed}x</span>
               </div>
             </div>
+            <div class="control-row model-row" style="display:none">
+              <label for="model-select" class="control-label">Model</label>
+              <select id="model-select" class="voice-dropdown" aria-label="Voice model"></select>
+            </div>
             <div class="control-row">
               <label for="voice-select" class="control-label">Voice</label>
-              <select id="voice-select" class="voice-dropdown" aria-label="Voice selection">
-                <option value="af_bella">Bella (American Female)</option>
-                <option value="af_nicole">Nicole (American Female)</option>
-                <option value="af_sarah">Sarah (American Female)</option>
-                <option value="af_sky">Sky (American Female)</option>
-                <option value="am_adam">Adam (American Male)</option>
-                <option value="am_michael">Michael (American Male)</option>
-                <option value="bf_emma">Emma (British Female)</option>
-                <option value="bf_isabella">Isabella (British Female)</option>
-                <option value="bm_george">George (British Male)</option>
-                <option value="bm_lewis">Lewis (British Male)</option>
-                <option value="af_heart">Heart (American Female)</option>
-              </select>
+              <select id="voice-select" class="voice-dropdown" aria-label="Voice selection"></select>
             </div>
           </div>
         </div>
@@ -140,6 +141,18 @@ function createFloatingWidget(x, y) {
                 <div class="checkbox-text-group">
                   <span class="checkbox-text">Smooth Crossfading</span>
                   <span class="checkbox-hint">Eliminates audio gaps</span>
+                </div>
+              </label>
+            </div>
+            <div class="control-row">
+              <label class="checkbox-label">
+                <input type="checkbox" id="continue-toggle"
+                       ${userPreferences.continueAfterSelection ? 'checked' : ''}
+                       aria-label="Keep reading after the selection"/>
+                <span class="checkbox-custom"></span>
+                <div class="checkbox-text-group">
+                  <span class="checkbox-text">Keep Reading</span>
+                  <span class="checkbox-hint">Continue past the selection to the end of the article</span>
                 </div>
               </label>
             </div>
@@ -189,10 +202,18 @@ function createFloatingWidget(x, y) {
     </div>
   `;
 
-  const voiceSelect = floatingWidget.querySelector('#voice-select');
-  if (voiceSelect) voiceSelect.value = currentVoice;
+  refreshVoiceControls(null);
+  if (window.ReaderBuddyVoices) {
+    // Kokoro voices right away, then the server's list once it answers
+    ReaderBuddyVoices.fetchVoices().then((voices) => {
+      if (floatingWidget) refreshVoiceControls(voices);
+    });
+  }
 
   setupWidgetEventListeners();
+
+  // Sync initial fill positions so sliders render correctly on open
+  floatingWidget.querySelectorAll('input[type="range"]').forEach(syncRangeStyle);
 
   document.body.appendChild(floatingWidget);
   requestAnimationFrame(() => floatingWidget.classList.add('widget-visible'));
@@ -230,6 +251,7 @@ function setupWidgetEventListeners() {
 
   // Speed slider
   floatingWidget.querySelector('.speed-slider')?.addEventListener('input', (e) => {
+    syncRangeStyle(e.target);
     const newSpeed = parseFloat(e.target.value);
     if (newSpeed === currentSpeed) return;
     currentSpeed = newSpeed;
@@ -237,13 +259,9 @@ function setupWidgetEventListeners() {
     const speedValue = floatingWidget.querySelector('.speed-value');
     if (speedValue) speedValue.textContent = `${currentSpeed}x`;
     if (currentAudio && !isStreamingMode) currentAudio.playbackRate = currentSpeed;
-    if (isStreamingMode && streamingPlayer &&
-        (audioState === AudioState.PLAYING || audioState === AudioState.PAUSED)) {
-      setAudioState(AudioState.LOADING);
-      showStatus(`Adjusting speed to ${currentSpeed}x...`);
-      stopAudioOnly();
-      setTimeout(() => playSelectedText(), 100);
-    }
+    // Streaming audio: works even after the server has finished sending
+    // (isStreamingMode is false then, but audio is still playing)
+    if (!currentAudio) restartAtNewSpeed();
     if (simpleTextSync?.getState().isActive) simpleTextSync.updateSpeed(currentSpeed);
     savePreferences();
   });
@@ -258,7 +276,7 @@ function setupWidgetEventListeners() {
     } else {
       currentVolume = volumeBeforeMute || 1;
     }
-    if (volSlider) volSlider.value = currentVolume;
+    if (volSlider) { volSlider.value = currentVolume; syncRangeStyle(volSlider); }
     userPreferences.volume = currentVolume;
     if (currentAudio) currentAudio.volume = currentVolume;
     if (isStreamingMode && streamingPlayer) streamingPlayer.setVolume(currentVolume);
@@ -267,6 +285,7 @@ function setupWidgetEventListeners() {
 
   // Volume slider (compact, always-visible one)
   volSlider?.addEventListener('input', (e) => {
+    syncRangeStyle(e.target);
     currentVolume = parseFloat(e.target.value);
     userPreferences.volume = currentVolume;
     if (currentAudio) currentAudio.volume = currentVolume;
@@ -274,10 +293,28 @@ function setupWidgetEventListeners() {
     savePreferences();
   });
 
+  // Model selector: one engine at a time; its voices fill the Voice list
+  floatingWidget.querySelector('#model-select')?.addEventListener('change', (e) => {
+    const engine = e.target.value;
+    const remembered = (userPreferences.voicePerEngine || {})[engine];
+    const voices = widgetVoices || ReaderBuddyVoices.FALLBACK;
+    const ofEngine = voices.filter(v => ReaderBuddyVoices.engineOf(v.id) === engine);
+    const next = ofEngine.find(v => v.id === remembered) || ofEngine[0];
+    if (!next) return;
+    setCurrentVoice(next.id);
+    refreshVoiceControls(widgetVoices);
+    restartWithNewSettings(`Switching to ${next.engineName || engine}...`);
+  });
+
   // Voice selector
   floatingWidget.querySelector('#voice-select')?.addEventListener('change', (e) => {
-    currentVoice = e.target.value;
-    userPreferences.voice = currentVoice;
+    setCurrentVoice(e.target.value);
+    restartWithNewSettings('Switching voice...');
+  });
+
+  // Keep reading after the selection
+  floatingWidget.querySelector('#continue-toggle')?.addEventListener('change', (e) => {
+    userPreferences.continueAfterSelection = e.target.checked;
     savePreferences();
   });
 
@@ -323,13 +360,43 @@ function setupWidgetEventListeners() {
     });
   });
 
-  // Progress bar seek
-  floatingWidget.querySelector('.progress-bar')?.addEventListener('click', (e) => {
-    if (currentAudio && audioDuration > 0) {
-      const rect = e.currentTarget.getBoundingClientRect();
-      currentAudio.currentTime = ((e.clientX - rect.left) / rect.width) * audioDuration;
-    }
-  });
+  // Progress bar: click or drag the handle to seek
+  const progressBar = floatingWidget.querySelector('.progress-bar');
+  if (progressBar) {
+    const fractionAt = (e) => {
+      const rect = progressBar.getBoundingClientRect();
+      return Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    };
+    // Streaming: the bar is the whole selection, by words (see read-timeline.js)
+    const canSeek = () => currentAudio ? audioDuration > 0 : !!(streamingPlayer && streamingPlayer.isPlaying);
+    const showAt = (e) => {
+      const f = fractionAt(e);
+      if (currentAudio) {
+        updateProgressDisplay(f * 100, f * audioDuration, audioDuration);
+      } else {
+        const snap = timelineSnapshot();
+        updateProgressDisplay(f * 100, snap ? snap.position : 0, snap ? snap.total : null);
+      }
+    };
+    progressBar.addEventListener('pointerdown', (e) => {
+      if (!canSeek()) return;
+      isDraggingProgress = true;
+      progressBar.setPointerCapture(e.pointerId);
+      showAt(e);
+    });
+    progressBar.addEventListener('pointermove', (e) => {
+      if (!isDraggingProgress) return;
+      showAt(e);
+    });
+    const finish = (e) => {
+      if (!isDraggingProgress) return;
+      isDraggingProgress = false;
+      if (currentAudio) currentAudio.currentTime = fractionAt(e) * audioDuration;
+      else seekToFraction(fractionAt(e));
+    };
+    progressBar.addEventListener('pointerup', finish);
+    progressBar.addEventListener('pointercancel', () => { isDraggingProgress = false; });
+  }
 
   // Local keyboard shortcuts
   floatingWidget.addEventListener('keydown', handleWidgetKeyboard);
@@ -572,5 +639,48 @@ async function updateCacheSize() {
     cacheSpan.textContent = `Cache: ${totalMB} MB (${sizeInfo.dbEntries} items)`;
   } catch {
     cacheSpan.textContent = 'Cache: Error loading';
+  }
+}
+
+
+// ---- Model & voice controls ----
+
+let widgetVoices = null; // server's voice list (null until it answers)
+
+function setCurrentVoice(voiceId) {
+  currentVoice = voiceId;
+  userPreferences.voice = voiceId;
+  const engine = ReaderBuddyVoices.engineOf(voiceId);
+  userPreferences.voicePerEngine = { ...(userPreferences.voicePerEngine || {}), [engine]: voiceId };
+  savePreferences();
+}
+
+// Fill the Model and Voice dropdowns. Only the current model's voices are
+// listed; the Model row is hidden when just one engine is installed.
+function refreshVoiceControls(voices) {
+  if (!floatingWidget || !window.ReaderBuddyVoices) return;
+  if (voices) widgetVoices = voices;
+  const list = widgetVoices || ReaderBuddyVoices.FALLBACK;
+  const modelSelect = floatingWidget.querySelector('#model-select');
+  const voiceSelect = floatingWidget.querySelector('#voice-select');
+  const engine = ReaderBuddyVoices.populateModels(modelSelect, list, ReaderBuddyVoices.engineOf(currentVoice));
+  const modelRow = floatingWidget.querySelector('.model-row');
+  if (modelRow) modelRow.style.display = ReaderBuddyVoices.listEngines(list).length > 1 ? '' : 'none';
+  const chosen = ReaderBuddyVoices.populate(voiceSelect, list, currentVoice, engine);
+  if (chosen && chosen !== currentVoice) setCurrentVoice(chosen); // saved voice no longer installed
+
+  // Speed range of the current model (e.g. Supertonic tops out around 1.9x)
+  const info = list.find(v => v.id === chosen);
+  const slider = floatingWidget.querySelector('.speed-slider');
+  if (slider && info && info.maxSpeed) {
+    slider.max = String(Math.min(4, Math.floor(info.maxSpeed * 4) / 4));
+    if (currentSpeed > parseFloat(slider.max)) {
+      slider.value = slider.max;
+      slider.dispatchEvent(new Event('input'));
+    }
+    syncRangeStyle(slider);
+  } else if (slider) {
+    slider.max = '4';
+    syncRangeStyle(slider);
   }
 }

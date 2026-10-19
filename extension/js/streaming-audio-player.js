@@ -16,7 +16,7 @@ class StreamingAudioPlayer {
     this.totalScheduledDuration = 0;
     this.currentVolume = 1.0;
     this.currentSpeed = 1.0;
-    this.initialDelay = 0.5; // Default 500ms initial delay (can be configured)
+    this.initialDelay = 0; // Optional extra delay before the first chunk (settings)
     
     // Callbacks
     this.onPlayCallback = null;
@@ -35,6 +35,13 @@ class StreamingAudioPlayer {
     this.progressInterval = null;
     this.totalSamples = 0;
     this.bufferedDuration = 0;
+
+    // Playback timeline: one entry per scheduled source, mapping AudioContext
+    // time to position in the audio itself (seconds of generated audio).
+    // This is what word highlighting follows, so it stays correct through
+    // buffering gaps, crossfades, pause/resume and speed.
+    this.timeline = [];
+    this.pausedAudioPosition = 0;
     
     this.initAudioContext();
   }
@@ -120,6 +127,7 @@ class StreamingAudioPlayer {
         buffer: audioBuffer,
         index: chunkIndex,
         duration: audioBuffer.duration,
+        audioOffset: this.bufferedDuration, // where this chunk starts in the audio
         batchComplete: batchComplete
       };
       
@@ -207,19 +215,44 @@ class StreamingAudioPlayer {
     
     this.totalScheduledDuration += sourceInfo.duration;
     this.scheduledSources.push(sourceInfo);
-    
-    // Clean up finished sources
-    sourceInfo.source.onended = () => {
-      const index = this.scheduledSources.findIndex(s => s.source === sourceInfo.source);
-      if (index !== -1) {
-        this.scheduledSources.splice(index, 1);
-      }
-      
-      // Check if all chunks have finished
-      if (this.scheduledSources.length === 0 && !this.isStreaming) {
+    this.addTimelineEntry(sourceInfo.startTime, chunkInfo.audioOffset, chunkInfo.audioOffset + chunkInfo.duration);
+    this.attachEndedHandler(sourceInfo.source);
+  }
+
+  // Record when a source starts (context time) and which stretch of audio it plays
+  addTimelineEntry(ctxStart, audioStart, audioEnd) {
+    this.timeline.push({ ctxStart, audioStart, audioEnd, rate: this.currentSpeed });
+  }
+
+  // Remove finished sources; fire end-of-stream only when a source we were
+  // still tracking finishes naturally. Sources stopped by pause/stop were
+  // already untracked, so they no longer end playback by accident.
+  attachEndedHandler(source) {
+    source.onended = () => {
+      const index = this.scheduledSources.findIndex(s => s.source === source);
+      if (index === -1) return;
+      this.scheduledSources.splice(index, 1);
+      if (this.scheduledSources.length === 0 && !this.isStreaming && !this.isPaused) {
         this.onStreamEnd();
       }
     };
+  }
+
+  // Position in the generated audio (seconds), based on what is actually
+  // playing. Returns -1 before the first chunk has started sounding.
+  getAudioPosition() {
+    if (!this.audioContext) return -1;
+    if (this.isPaused) return this.pausedAudioPosition;
+    if (!this.isPlaying) return -1;
+    const now = this.audioContext.currentTime;
+    let pos = -1;
+    for (const seg of this.timeline) {
+      if (seg.ctxStart <= now) {
+        const p = seg.audioStart + (now - seg.ctxStart) * seg.rate;
+        pos = Math.max(pos, Math.min(p, seg.audioEnd));
+      }
+    }
+    return pos;
   }
 
   // End streaming session
@@ -254,6 +287,7 @@ class StreamingAudioPlayer {
   pause() {
     if (!this.isPlaying || this.isPaused) return;
     
+    this.pausedAudioPosition = Math.max(0, this.getAudioPosition());
     this.isPaused = true;
     this.pauseTime = this.audioContext.currentTime;
     
@@ -279,35 +313,28 @@ class StreamingAudioPlayer {
     this.isPaused = false;
     const pauseDuration = this.audioContext.currentTime - this.pauseTime;
     this.startTime += pauseDuration;
-    
-    // Reschedule remaining chunks
-    const currentProgress = this.getCurrentTime();
-    let accumulatedTime = 0;
-    
-    this.nextChunkTime = this.audioContext.currentTime;
-    
-    for (const chunkInfo of this.chunks) {
-      const chunkDuration = chunkInfo.duration / this.currentSpeed;
-      
-      if (accumulatedTime + chunkDuration > currentProgress) {
-        // This chunk needs to be scheduled
-        const offsetInChunk = Math.max(0, currentProgress - accumulatedTime);
-        
-        if (offsetInChunk < chunkDuration) {
-          // Create a partial buffer if needed
-          const remainingDuration = chunkDuration - offsetInChunk;
-          const startSample = Math.floor(offsetInChunk * this.sampleRate);
-          
-          // Schedule the remaining part of this chunk
-          this.schedulePartialChunk(chunkInfo, startSample);
-        }
-      }
-      
-      accumulatedTime += chunkDuration;
+    this.rescheduleFrom(this.pausedAudioPosition);
+
+    // Paused right at the very end with nothing left to play: finish now
+    if (this.scheduledSources.length === 0 && !this.isStreaming) {
+      this.onStreamEnd();
+      return;
     }
     
     this.startProgressTracking();
     console.log('[StreamingAudioPlayer] Playback resumed');
+  }
+
+  // Schedule everything buffered from audio position `position` (seconds) onward
+  rescheduleFrom(position) {
+    this.timeline = [];
+    this.nextChunkTime = this.audioContext.currentTime + 0.05;
+    for (const chunkInfo of this.chunks) {
+      const chunkEnd = chunkInfo.audioOffset + chunkInfo.duration;
+      if (chunkEnd <= position) continue;
+      const offsetInChunk = Math.max(0, position - chunkInfo.audioOffset);
+      this.schedulePartialChunk(chunkInfo, Math.floor(offsetInChunk * this.sampleRate));
+    }
   }
 
   // Schedule a partial chunk (for resuming)
@@ -333,13 +360,8 @@ class StreamingAudioPlayer {
     };
     
     this.scheduledSources.push(sourceInfo);
-    
-    source.onended = () => {
-      const index = this.scheduledSources.findIndex(s => s.source === source);
-      if (index !== -1) {
-        this.scheduledSources.splice(index, 1);
-      }
-    };
+    this.addTimelineEntry(startTime, chunkInfo.audioOffset + startOffset, chunkInfo.audioOffset + chunkInfo.buffer.duration);
+    this.attachEndedHandler(source);
   }
 
   // Stop audio
@@ -382,8 +404,10 @@ class StreamingAudioPlayer {
     
     // Update currently playing sources
     if (this.isPlaying && !this.isPaused && this.scheduledSources.length > 0) {
-      // Get current progress before rate change
-      const currentProgress = this.getCurrentTime();
+      // Get current position (with the old rate) before rescheduling
+      this.currentSpeed = oldRate;
+      const currentProgress = Math.max(0, this.getAudioPosition());
+      this.currentSpeed = newRate;
       
       // Stop all currently scheduled sources
       const sourcesToStop = [...this.scheduledSources];
@@ -399,39 +423,15 @@ class StreamingAudioPlayer {
       });
       
       // Reschedule from current position with new rate
-      this.nextChunkTime = this.audioContext.currentTime;
-      let accumulatedTime = 0;
-      
-      for (const chunkInfo of this.chunks) {
-        const chunkDuration = chunkInfo.buffer.duration;
-        
-        if (accumulatedTime + chunkDuration > currentProgress) {
-          // This chunk needs to be scheduled
-          const offsetInChunk = Math.max(0, currentProgress - accumulatedTime);
-          
-          if (offsetInChunk < chunkDuration) {
-            // Schedule the remaining part of this chunk
-            const startSample = Math.floor(offsetInChunk * this.sampleRate);
-            this.schedulePartialChunk(chunkInfo, startSample);
-          }
-        }
-        
-        accumulatedTime += chunkDuration;
-      }
+      this.rescheduleFrom(currentProgress);
       
       console.log(`[StreamingAudioPlayer] Playback rate changed to ${this.currentSpeed}x`);
     }
   }
 
-  // Get current playback time
+  // Get current playback time (seconds into the generated audio)
   getCurrentTime() {
-    if (!this.isPlaying) return 0;
-    
-    if (this.isPaused) {
-      return Math.max(0, (this.pauseTime - this.startTime) * this.currentSpeed);
-    }
-    
-    return Math.max(0, (this.audioContext.currentTime - this.startTime) * this.currentSpeed);
+    return Math.max(0, this.getAudioPosition());
   }
 
   // Get total duration
@@ -479,23 +479,20 @@ class StreamingAudioPlayer {
     console.log('[StreamingAudioPlayer] Stream playback ended');
   }
 
-  // Seek to specific time
-  seekTo(time) {
-    if (time < 0 || time > this.getDuration()) return;
-    
-    const wasPlaying = this.isPlaying && !this.isPaused;
-    
-    // Stop current playback
-    this.stop();
-    
-    // Reset timing
-    this.startTime = this.audioContext.currentTime - (time / this.currentSpeed);
-    
-    // Restart if was playing
-    if (wasPlaying) {
-      this.isPlaying = true;
-      this.resume();
+  // Jump to `position` seconds in the audio generated so far (clamped to it).
+  // Returns the position actually used, or null if there's nothing to seek in.
+  seekTo(position) {
+    if (!this.isPlaying || this.chunks.length === 0) return null;
+    const pos = Math.max(0, Math.min(position, this.bufferedDuration - 0.05));
+    if (this.isPaused) {
+      this.pausedAudioPosition = pos; // takes effect on resume
+      return pos;
     }
+    const old = this.scheduledSources;
+    this.scheduledSources = [];       // untrack first so stopping doesn't end playback
+    old.forEach(s => { try { s.source.stop(); } catch (e) { /* already ended */ } });
+    this.rescheduleFrom(pos);
+    return pos;
   }
 
   // Set callbacks
@@ -528,6 +525,8 @@ class StreamingAudioPlayer {
     this.bufferedDuration = 0;
     this.isStreaming = false;
     this.totalScheduledDuration = 0;
+    this.timeline = [];
+    this.pausedAudioPosition = 0;
   }
 
   // Set crossfade duration (10ms to 500ms)

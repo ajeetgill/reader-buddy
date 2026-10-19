@@ -1,161 +1,40 @@
-# Reader Buddy - Next Steps
+# Reader Buddy: Next Steps
 
-## 🚀 Quick Commands to Get Started
+Where the project stands and what's planned. Status as of October 2026.
 
-### 1. Start the Backend Server
-```bash
-# Navigate to backend directory
-cd backend
+## Recently fixed
 
-# For macOS (if not already set up)
-./setup_macos.sh
+- Word highlighting now follows Kokoro's real word timings instead of a 150 wpm estimate, and no longer rewrites the page's HTML.
+- British voices use Kokoro's British-English pipeline (previously they were read with American pronunciation).
+- Synthesis runs in a worker thread; stopping, starting a new read or closing the tab cancels generation on the server.
+- Changing speed carries on from the current sentence instead of restarting, works after the server has finished sending audio, and waits for the slider to settle.
+- Text with no final punctuation is no longer cut off.
+- Server chunking handles repeated sentences correctly.
+- The health-check server listens on localhost only.
+- Pausing after the server had finished sending no longer ends playback.
 
-# For Linux (if not already set up)  
-./setup.sh
+- Voice models are pluggable (`backend/engines/`). Supertonic 3 is available as an optional engine for 31 languages.
 
-# Start the streaming server (recommended)
-./start_streaming.sh
-```
+## Planned
 
-### 2. Load Extension in Chrome
-1. Open Chrome → `chrome://extensions/`
-2. Enable "Developer mode" (top right toggle)
-3. Click "Load unpacked"
-4. Select the `extension` folder
-5. Reader Buddy icon appears in toolbar
+1. **More engines.** Pocket TTS for voice cloning. For engines without word timings, an alignment step would make the highlight exact.
+2. **PDF and document support.** Read PDFs opened in Chrome and uploaded documents.
+3. **Read the whole page.** Extract the main article (Readability-style) without needing a selection.
+4. **Click a word to jump there.** Now possible with real word timings (the old `text-highlighter.js` approach was never wired up).
+5. **First-chunk latency.** `group_sentences_into_chunks` has an `is_first_batch` option to cap the first chunk at 50 words, but the server never uses it.
+6. **Start the server automatically** (e.g. a launch agent on macOS) so it doesn't need a terminal each session.
+7. **Configuration.** Either wire up `.env` or remove `.env.example`; nothing reads it today.
 
-### 3. Test the Extension
-1. Navigate to any webpage with text
-2. Select some text (max 50k characters)
-3. Use the floating widget that appears
-4. Check the wifi icon for connection status
+## Ideas
 
-## 🔧 Configuration (Optional)
+- Export audio to a file
+- Reading history and resume position
+- Other browsers
 
-### Environment Variables
-```bash
-# Copy and customize settings
-cp .env.example .env
-nano .env  # Edit as needed
-```
+## Before any release
 
-Key settings in `.env`:
-- `TTS_SERVER_URL` - Backend server URL (default: http://localhost:8000)
-- `WEBSOCKET_URL` - WebSocket URL (default: ws://localhost:8001)
-- `WS_RECONNECT_MAX_ATTEMPTS` - Max reconnection attempts (default: 10)
-- `MAX_TEXT_LENGTH` - Maximum text size (default: 50000)
-- `PROGRESS_UPDATE_INTERVAL` - Progress update rate (default: 250ms)
-
-## ✅ What's Already Fixed
-
-1. **Connection Management**
-   - ✅ Exponential backoff reconnection
-   - ✅ Visual connection status indicator
-   - ✅ Maximum retry limits
-
-2. **Performance**
-   - ✅ Optimized update intervals
-   - ✅ Text size limits (50k chars)
-   - ✅ Respects reduced motion preferences
-
-3. **User Experience**
-   - ✅ Actionable error messages
-   - ✅ Beautiful lucide icons
-   - ✅ Improved z-index values
-
-## 📝 Development Tasks
-
-### High Priority
-- [ ] Add keyboard shortcut (Shift+Y) for quick access
-- [ ] Create options page for settings
-- [ ] Add text chunking for documents >50k chars
-- [ ] Implement offline mode with queuing
-
-### Medium Priority  
-- [ ] Export audio functionality
-- [ ] Reading history/bookmarks
-- [ ] PDF support
-- [ ] Multiple language support
-
-### Nice to Have
-- [ ] Dark mode for popup
-- [ ] Reading statistics
-- [ ] Sync settings across devices
-- [ ] Mobile companion app
-
-## 🐛 Known Issues
-
-1. **Large Text Performance**
-   - Currently limited to 50k characters
-   - Future: Implement progressive text loading
-
-2. **Voice Download Time**
-   - First use of each voice downloads ~82MB
-   - Future: Show download progress
-
-## 📦 Packaging for Release
-
-When ready to publish:
-
-1. **Update Version**
-   ```json
-   // manifest.json
-   "version": "1.1.0"
-   ```
-
-2. **Create Production Build**
-   ```bash
-   # Remove development files
-   rm -rf extension/test
-   rm -rf extension/js/*.backup
-   
-   # Create zip for Chrome Web Store
-   zip -r reader-buddy-v1.1.0.zip extension/
-   ```
-
-3. **Chrome Web Store Requirements**
-   - Add promotional images (440x280, 920x680)
-   - Write detailed description
-   - Create privacy policy
-   - Add screenshots
-
-## 🧪 Testing Checklist
-
-Before any release:
-- [ ] Test with various text sizes
-- [ ] Test connection failure/recovery
-- [ ] Test all 11 voices
-- [ ] Test on different websites
-- [ ] Test keyboard shortcuts
-- [ ] Test with reduced motion enabled
-- [ ] Verify memory usage with large texts
-
-## 📚 Documentation
-
-Key files for reference:
-- `README.md` - Technical overview
-- `QUICKSTART.md` - Quick setup guide
-- `How-to-use.md` - User manual
-- `FIXES_SUMMARY.md` - Recent improvements
-- `.env.example` - Configuration options
-
-## 💡 Tips
-
-1. **For Development**
-   - Use Chrome DevTools for debugging
-   - Check console for detailed logs
-   - Test with `chrome://extensions/` → "Reload"
-
-2. **For Testing**
-   - Try news articles for varied content
-   - Test with code blocks and technical docs
-   - Use different voices for A/B testing
-
-3. **For Performance**
-   - Monitor memory usage in Task Manager
-   - Check WebSocket reconnection logs
-   - Test with slow network throttling
-
----
-
-**Ready to use!** The extension is production-ready with all critical bugs fixed. Start the server and begin using Reader Buddy for natural text-to-speech on any webpage.
+- Test all 11 voices, several speeds, and long texts (multiple chunks)
+- Test stop, pause/resume and speed changes mid-read
+- Test server disconnect and reconnect
+- Test with reduced motion enabled
+- Check memory use on long reads

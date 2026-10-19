@@ -36,3 +36,8 @@ extension.pem
 
 # Node modules (if you add any later)
 node_modules/
+.last_engine
+
+# Python bytecode (anywhere)
+__pycache__/
+*.pyc

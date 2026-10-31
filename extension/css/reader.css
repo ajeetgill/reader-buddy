@@ -1,0 +1,51 @@
+/* Reader page (reader.html): PDF, Word and text files */
+:root { color-scheme: light dark; }
+html, body { margin: 0; background: #eef0f4; color: #111318;
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif; }
+@media (prefers-color-scheme: dark) { html, body { background: #15171c; color: #e7e9ee; } }
+
+.rb-reader-bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 12px;
+  padding: 10px 18px; background: rgba(255,255,255,0.92); backdrop-filter: blur(8px);
+  border-bottom: 1px solid rgba(0,0,0,0.08); }
+@media (prefers-color-scheme: dark) { .rb-reader-bar { background: rgba(28,30,36,0.92); border-color: rgba(255,255,255,0.08); } }
+.rb-reader-brand { font-weight: 650; font-size: 14px; }
+.rb-reader-name { flex: 1; min-width: 0; font-size: 13px; opacity: 0.7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rb-reader-actions { display: flex; gap: 8px; }
+.rb-reader-btn { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 8px; cursor: pointer;
+  border: 1px solid rgba(0,0,0,0.12); background: transparent; color: inherit; }
+.rb-reader-btn.rb-primary { background: #6366f1; border-color: #6366f1; color: #fff; }
+.rb-reader-btn:disabled { opacity: 0.45; cursor: default; }
+.rb-link-btn { font: inherit; color: #6366f1; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+
+.rb-drop { margin: 48px auto; max-width: 560px; padding: 56px 24px; text-align: center; border-radius: 16px;
+  border: 2px dashed rgba(99,102,241,0.45); }
+.rb-drop.rb-dragging { background: rgba(99,102,241,0.08); }
+.rb-drop-title { font-size: 17px; font-weight: 600; margin: 0 0 8px; }
+.rb-drop-hint { font-size: 13px; opacity: 0.75; margin: 0; }
+.rb-reader-status { margin: 16px auto; max-width: 720px; text-align: center; font-size: 13px; opacity: 0.8; }
+.rb-reader-status.rb-error { color: #dc2626; opacity: 1; }
+
+.rb-doc { padding: 24px 16px 120px; }
+
+/* PDF pages */
+.rb-pdf-page { position: relative; margin: 0 auto 16px; background: #fff;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.15); }
+.rb-pdf-page canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.rb-pdf-block { position: static; display: block; }
+
+/* Word / text documents */
+.rb-flow { max-width: 720px; margin: 0 auto; padding: 40px 48px; background: #fff; border-radius: 6px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.12); font-size: 17px; line-height: 1.65; color: #111318; }
+@media (prefers-color-scheme: dark) { .rb-flow { background: #1f2229; color: #e7e9ee; } }
+.rb-flow img { max-width: 100%; height: auto; }
+.rb-flow table { border-collapse: collapse; }
+.rb-flow td, .rb-flow th { border: 1px solid rgba(127,127,127,0.35); padding: 4px 8px; }
+
+/* PDF.js text layer (from pdfjs-dist 4.10.38 web/pdf_viewer.css, Apache-2.0) */
+.textLayer { position: absolute; text-align: initial; inset: 0; overflow: clip; opacity: 1; line-height: 1;
+  text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; caret-color: CanvasText; z-index: 0; }
+.textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; }
+.textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1; }
+.textLayer span.markedContent { top: 0; height: 0; }
+.textLayer ::selection { background: rgba(0 0 255 / 0.25); background: color-mix(in srgb, AccentColor, transparent 75%); }
+.textLayer br::selection { background: transparent; }

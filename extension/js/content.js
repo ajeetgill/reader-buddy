@@ -338,8 +338,20 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+// On Reader Buddy's own reader page (reader.html), messages come through the
+// runtime and say which tab they're for; everything else isn't for us
+const IS_READER_PAGE = location.protocol === 'chrome-extension:';
+let readerTabId = null;
+if (IS_READER_PAGE && chrome.tabs && chrome.tabs.getCurrent) {
+  chrome.tabs.getCurrent((tab) => { readerTabId = tab ? tab.id : null; });
+}
+
 // Messages from background service worker
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (IS_READER_PAGE) {
+    if (request.readerTabId === undefined) return;   // meant for the background or a web tab
+    if (request.readerTabId !== '*' && request.readerTabId !== readerTabId) return; // another reader tab
+  }
   switch (request.action) {
     case 'streamStart':       handleStreamStart(request);  break;
     case 'audioChunk':        handleAudioChunk(request);   break;
@@ -374,6 +386,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       break;
     case 'readPage':
       if (!extensionEnabled) return;
+      // A PDF in Chrome's viewer can't be read in place: open it in the reader page
+      if (!IS_READER_PAGE && document.contentType === 'application/pdf') {
+        chrome.runtime.sendMessage({ action: 'openReader', url: location.href }, () => void chrome.runtime.lastError);
+        break;
+      }
       ensureWidget();
       startArticleRead();
       break;

@@ -11,7 +11,8 @@
   ],
   "host_permissions": [
     "http://localhost:8000/*",
-    "ws://localhost:8001/*"
+    "ws://localhost:8001/*",
+    "<all_urls>"
   ],
   "background": {
     "service_worker": "js/background_streaming.js"

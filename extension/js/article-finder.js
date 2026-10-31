@@ -70,7 +70,15 @@ const ArticleFinder = (() => {
   // The element holding the main article: the container with the most
   // paragraph text, preferring the page's own <article>/<main> when it holds
   // about the same text (so the headline is included).
+  // On Reader Buddy's own reader page (PDF/Word), the document is known
+  function readerRoot() {
+    const rb = typeof window !== 'undefined' && window.ReaderBuddyDocument;
+    return rb && typeof rb.root === 'function' ? rb.root() : null;
+  }
+
   function findRoot(doc = document) {
+    const known = readerRoot();
+    if (known) return known;
     const body = doc.body;
     if (!body) return doc.documentElement;
     const pageSkip = makeSkip(body);
@@ -98,6 +106,8 @@ const ArticleFinder = (() => {
   // Root to read for a point on the page: the article if the point is in it,
   // otherwise the nearest container with a decent amount of text.
   function rootFor(node, doc = document) {
+    const known = readerRoot();
+    if (known && node && known.contains(node)) return known;
     const article = findRoot(doc);
     if (!node || article.contains(node)) return article;
     let el = node.nodeType === 1 ? node : node.parentElement;

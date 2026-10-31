@@ -31,6 +31,8 @@ Select some text on a page and press play in the widget that appears. You can al
 
 ## Things to try
 
+- **Read this page** in the toolbar popup reads a whole article, or a PDF open in Chrome. **Open a file…** reads a PDF, Word document or text file from your computer.
+
 - Change voice and speed in the widget. Speed changes carry on from the current sentence.
 - Space to play/pause, ↑/↓ for speed, Shift+←/→ to skip 5 seconds, Escape to close.
 

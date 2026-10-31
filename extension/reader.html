@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reader Buddy</title>
+  <link rel="stylesheet" href="css/content.css">
+  <link rel="stylesheet" href="css/reader.css">
+</head>
+<body>
+  <header class="rb-reader-bar">
+    <span class="rb-reader-brand">Reader Buddy</span>
+    <span id="doc-name" class="rb-reader-name"></span>
+    <span class="rb-reader-actions">
+      <button id="play-doc" class="rb-reader-btn rb-primary" disabled>Read from the top</button>
+      <button id="show-original" class="rb-reader-btn" hidden>Show original</button>
+      <button id="open-file" class="rb-reader-btn">Open a file…</button>
+    </span>
+    <input type="file" id="file-input" accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" hidden>
+  </header>
+
+  <section id="drop-zone" class="rb-drop">
+    <p class="rb-drop-title">Drop a PDF, Word (.docx) or text file here</p>
+    <p class="rb-drop-hint">or <button id="choose-file" class="rb-link-btn">choose a file</button>. Files are read on your computer and never uploaded.</p>
+  </section>
+
+  <div id="reader-status" class="rb-reader-status" role="status" hidden></div>
+
+  <div id="doc" class="rb-doc" hidden></div>
+
+  <!-- Same scripts as on web pages (manifest content_scripts), so reading works identically -->
+  <script src="js/icons/lucide-icons.js"></script>
+  <script src="js/audio-cache-manager.js"></script>
+  <script src="js/audio-transitioner.js"></script>
+  <script src="js/streaming-audio-player.js"></script>
+  <script src="js/text-highlighter.js"></script>
+  <script src="js/simple-text-sync.js"></script>
+  <script src="js/visual-feedback.js"></script>
+  <script src="js/voices.js"></script>
+  <script src="js/widget-ui.js"></script>
+  <script src="js/word-sync.js"></script>
+  <script src="js/read-timeline.js"></script>
+  <script src="js/article-finder.js"></script>
+  <script src="js/audio-playback.js"></script>
+  <script src="js/content.js"></script>
+  <script src="lib/mammoth/mammoth.browser.min.js"></script>
+  <script src="js/pdf-layout.js"></script>
+  <script type="module" src="js/reader.js"></script>
+</body>
+</html>

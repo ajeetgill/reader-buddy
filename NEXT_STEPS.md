@@ -13,13 +13,15 @@ Where the project stands and what's planned. Status as of October 2026.
 - The health-check server listens on localhost only.
 - Pausing after the server had finished sending no longer ends playback.
 
+- Read this page / Read from here read whole articles without selecting.
+- PDFs, Word documents and text files open in a reader page (PDF.js and mammoth, bundled).
 - Voice models are pluggable (`backend/engines/`). Supertonic 3 is available as an optional engine for 31 languages.
 
 ## Planned
 
 1. **More engines.** Pocket TTS for voice cloning. For engines without word timings, an alignment step would make the highlight exact.
-2. **PDF and document support.** Read PDFs opened in Chrome and uploaded documents.
-3. **Read the whole page.** Extract the main article (Readability-style) without needing a selection.
+2. **OCR for scanned PDFs**, and EPUB ebooks.
+3. **Tables and footnotes in PDFs**: detect them so they're skipped or read in a sensible order.
 4. **Click a word to jump there.** Now possible with real word timings (the old `text-highlighter.js` approach was never wired up).
 5. **First-chunk latency.** `group_sentences_into_chunks` has an `is_first_batch` option to cap the first chunk at 50 words, but the server never uses it.
 6. **Start the server automatically** (e.g. a launch agent on macOS) so it doesn't need a terminal each session.
@@ -36,5 +38,6 @@ Where the project stands and what's planned. Status as of October 2026.
 - Test all 11 voices, several speeds, and long texts (multiple chunks)
 - Test stop, pause/resume and speed changes mid-read
 - Test server disconnect and reconnect
+- Test PDFs (one and two columns, scanned, password-protected) and Word documents
 - Test with reduced motion enabled
 - Check memory use on long reads

@@ -81,6 +81,18 @@ async function startArticleRead(fromNode = null, fromOffset = 0) {
   await playSelectedText();
 }
 
+// On the reader page (PDF/Word), a selection is read from the page itself, so
+// skipped headers/page numbers stay skipped and split words are rejoined
+function readerSelectionRange() {
+  const rb = window.ReaderBuddyDocument;
+  const root = rb && rb.root && rb.root();
+  if (!root || !window.ArticleFinder) return null;
+  const sel = window.getSelection();
+  const r = (sel.rangeCount > 0 && !sel.isCollapsed) ? sel.getRangeAt(0) : lastSelectionRange;
+  if (!r || !root.contains(r.commonAncestorContainer)) return null;
+  return { range: r.cloneRange(), skip: ArticleFinder.makeSkip(root) };
+}
+
 // The selection extended to the end of the article it's in
 function continueRangeFromSelection() {
   if (!window.ArticleFinder) return null;
@@ -645,7 +657,9 @@ async function playSelectedText(resume = null) {
     pendingArticleRead = null;
   } else {
     textToRead = selectedTextCache || window.getSelection().toString().trim();
-    const more = textToRead && userPreferences.continueAfterSelection ? continueRangeFromSelection() : null;
+    const more = !textToRead ? null
+      : userPreferences.continueAfterSelection ? continueRangeFromSelection()
+      : readerSelectionRange();
     if (more) {
       // Setting "Keep reading after the selection": read on to the end of the article
       pendingReadRange = more.range;

@@ -72,6 +72,7 @@ class WordSync {
       const to = node === range.endContainer ? range.endOffset : text.length;
       wordRe.lastIndex = from;
       let m;
+      let lastInNode = null;
       while ((m = wordRe.exec(text)) && m.index < to) {
         const end = Math.min(m.index + m[0].length, to);
         const token = text.slice(m.index, end);
@@ -96,6 +97,13 @@ class WordSync {
         });
         for (let i = 0; i < n.length; i++) this.charToWord.push(wordIndex);
         this.norm += n;
+        lastInNode = this.pageWords[wordIndex];
+      }
+      // PDF text marks how this piece meets the next one (pdf-layout.js):
+      // 'join' = word split across lines ("acces-" + "sible"), 'glue' = no space
+      const joinMark = node.parentElement && node.parentElement.dataset && node.parentElement.dataset.rbNext;
+      if (lastInNode && joinMark && !/\S/.test(text.slice(lastInNode.range.endOffset, to))) {
+        lastInNode.next = joinMark;
       }
     }
 
@@ -192,7 +200,12 @@ class WordSync {
     if (!word) return;
     let rects;
     try {
-      rects = Array.from(word.range.getClientRects()).filter(r => r.width > 0 && r.height > 0);
+      rects = Array.from(word.range.getClientRects());
+      // A word split across lines in a PDF ("acces-" + "sible"): highlight both halves
+      for (let k = wordIndex; this.pageWords[k] && this.pageWords[k].next === 'join' && this.pageWords[k + 1]; k++) {
+        rects.push(...this.pageWords[k + 1].range.getClientRects());
+      }
+      rects = rects.filter(r => r.width > 0 && r.height > 0);
     } catch (e) {
       return; // page changed under us (node removed)
     }
@@ -260,7 +273,11 @@ class WordSync {
     let text = '';
     for (let k = Math.max(0, i); k < this.pageWords.length; k++) {
       const w = this.pageWords[k];
-      if (k > i) text += (w.block !== this.pageWords[k - 1].block) ? '\n' : ' ';
+      if (k > i) {
+        const prev = this.pageWords[k - 1];
+        if (prev.next === 'join') text = text.replace(/-$/, '');      // "acces-" + "sible"
+        else if (prev.next !== 'glue') text += (w.block !== prev.block) ? '\n' : ' ';
+      }
       text += w.range.toString() + (w.suffix || '');
     }
     return text;

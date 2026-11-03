@@ -11,29 +11,58 @@
   ],
   "host_permissions": [
     "http://localhost:8000/*",
-    "ws://localhost:8001/*"
+    "ws://localhost:8001/*",
+    "<all_urls>"
   ],
   "background": {
     "service_worker": "js/background_streaming.js"
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
+      "matches": [
+        "<all_urls>"
+      ],
       "js": [
+        "js/icons/lucide-icons.js",
+        "js/audio-cache-manager.js",
         "js/audio-transitioner.js",
         "js/streaming-audio-player.js",
         "js/text-highlighter.js",
-        "js/sentence-highlighter.js",
-        "js/audio-sync.js",
-        "js/sentence-audio-sync.js",
         "js/simple-text-sync.js",
-        "js/paragraph-detector.js",
         "js/visual-feedback.js",
+        "js/voices.js",
+        "js/widget-ui.js",
+        "js/word-sync.js",
+        "js/read-timeline.js",
+        "js/article-finder.js",
+        "js/audio-playback.js",
         "js/content.js"
       ],
-      "css": ["css/content.css"]
+      "css": [
+        "css/content.css"
+      ]
     }
   ],
+  "commands": {
+    "read-selection": {
+      "suggested_key": {
+        "default": "Alt+Shift+R",
+        "mac": "Alt+Shift+R"
+      },
+      "description": "Read selected text aloud"
+    },
+    "read-page": {
+      "suggested_key": {
+        "default": "Alt+Shift+P",
+        "mac": "Alt+Shift+P"
+      },
+      "description": "Read this page"
+    }
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": false
+  },
   "action": {
     "default_popup": "popup.html",
     "default_icon": {

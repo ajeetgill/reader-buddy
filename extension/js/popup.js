@@ -1,48 +1,120 @@
-// Popup script for Reader Buddy
-// Handles the extension popup interface
+// The reader page (PDF/Word files) is an extension page: it gets messages
+// through the runtime, tagged with its tab id. Web tabs as before.
+const READER_URL = chrome.runtime.getURL('reader.html');
+
+function isReaderTab(tab) {
+  return !!(tab && tab.url && tab.url.startsWith(READER_URL));
+}
+
+function sendToReader(tab, message, callback) {
+  chrome.runtime.sendMessage({ ...message, readerTabId: tab.id }, (response) => {
+    void chrome.runtime.lastError;
+    if (callback) callback(response);
+  });
+}
+
+function sendToTab(tab, message, callback) {
+  if (isReaderTab(tab)) {
+    sendToReader(tab, message, callback);
+    return;
+  }
+  chrome.tabs.sendMessage(tab.id, message, (response) => {
+    // No content script answered: if this is a reader tab whose address Chrome
+    // didn't show us, the reader route reaches it (and nothing else)
+    if (chrome.runtime.lastError) sendToReader(tab, message, callback);
+    else if (callback) callback(response);
+  });
+}
 
 document.addEventListener('DOMContentLoaded', async () => {
-  const statusDiv = document.getElementById('status');
-  const readButton = document.getElementById('read-selection');
-  const stopButton = document.getElementById('stop-reading');
-  
-  // Check backend status
-  const response = await chrome.runtime.sendMessage({ action: 'checkBackend' });
-  if (response.isRunning) {
-    statusDiv.textContent = 'Backend connected ✓';
-    statusDiv.style.color = '#4CAF50';
-  } else {
-    statusDiv.textContent = 'Backend not running ✗';
-    statusDiv.style.color = '#f44336';
+  const statusDiv    = document.getElementById('status');
+  const readButton   = document.getElementById('read-selection');
+  const pageButton   = document.getElementById('read-page');
+  const fileButton   = document.getElementById('open-file');
+  const stopButton   = document.getElementById('stop-reading');
+  const enableToggle = document.getElementById('enabled-toggle');
+  const optionsLink  = document.getElementById('open-options');
+
+  const { readerBuddyEnabled } = await chrome.storage.local.get(['readerBuddyEnabled']);
+  enableToggle.checked = readerBuddyEnabled !== false;
+
+  try {
+    const response = await chrome.runtime.sendMessage({ action: 'checkBackend' });
+    if (response?.status === 'ok') {
+      statusDiv.textContent = 'Server connected';
+      statusDiv.className = 'status ok';
+    } else {
+      statusDiv.textContent = 'Server not running';
+      statusDiv.className = 'status error';
+      readButton.disabled = true;
+      pageButton.disabled = true;
+    }
+  } catch {
+    statusDiv.textContent = 'Server not running';
+    statusDiv.className = 'status error';
     readButton.disabled = true;
+    pageButton.disabled = true;
   }
-  
-  // Read selected text button
-  readButton.addEventListener('click', async () => {
-    // Get active tab
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    
-    // Get selected text from content script
-    chrome.tabs.sendMessage(tab.id, { action: 'getSelectedText' }, (response) => {
-      if (response && response.text) {
-        chrome.runtime.sendMessage({
-          action: 'readText',
-          text: response.text,
-          tabId: tab.id
-        });
-        statusDiv.textContent = 'Reading...';
-        window.close(); // Close popup
-      } else {
-        statusDiv.textContent = 'No text selected';
-        statusDiv.style.color = '#ff9800';
+
+  pageButton.addEventListener('click', async () => {
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab) return;
+      if (isReaderTab(tab)) {
+        sendToTab(tab, { action: 'readPage' });
+        window.close();
+        return;
       }
-    });
+      chrome.tabs.sendMessage(tab.id, { action: 'readPage' }, () => {
+        // No content script here (e.g. a PDF opened from your computer): open
+        // PDFs in the reader page directly
+        if (chrome.runtime.lastError) {
+          if (/\.pdf($|[?#])/i.test(tab.url || '')) {
+            chrome.runtime.sendMessage({ action: 'openReader', url: tab.url, tabId: tab.id }, () => void chrome.runtime.lastError);
+          } else {
+            sendToReader(tab, { action: 'readPage' }); // reader tab with a hidden address
+          }
+        }
+        window.close();
+      });
+    } catch { window.close(); }
   });
-  
-  // Stop reading button
-  stopButton.addEventListener('click', () => {
-    chrome.runtime.sendMessage({ action: 'stopReading' });
-    statusDiv.textContent = 'Stopped';
-    window.close(); // Close popup
+
+  fileButton.addEventListener('click', () => {
+    chrome.tabs.create({ url: READER_URL });
+    window.close();
+  });
+
+  enableToggle.addEventListener('change', async () => {
+    await chrome.storage.local.set({ readerBuddyEnabled: enableToggle.checked });
+  });
+
+  readButton.addEventListener('click', async () => {
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab) return;
+      sendToTab(tab, { action: 'getSelectedText' }, (response) => {
+        if (chrome.runtime.lastError || !response?.text) {
+          statusDiv.textContent = 'No text selected';
+          statusDiv.className = 'status error';
+          return;
+        }
+        sendToTab(tab, { action: 'readSelectedText' });
+        window.close();
+      });
+    } catch { /* tab query failed */ }
+  });
+
+  stopButton.addEventListener('click', async () => {
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (tab) sendToTab(tab, { action: 'stopAudio' });
+    } catch { /* tab query failed */ }
+    window.close();
+  });
+
+  optionsLink.addEventListener('click', (e) => {
+    e.preventDefault();
+    chrome.runtime.openOptionsPage();
   });
 });

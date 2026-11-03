@@ -1,18 +1,19 @@
-// Content script for Reader Buddy
-// Handles text selection and audio playback on web pages
+// content.js — Global state, initialization, and event wiring for Reader Buddy
+
+// ---- Global state ----
 
 let currentAudio = null;
 let floatingWidget = null;
 let selectedTextCache = null;
+let userDismissedText = null;
 let widgetPosition = { x: null, y: null };
 let isDragging = false;
 let dragOffset = { x: 0, y: 0 };
 
-// Unified audio state management
 const AudioState = {
   STOPPED: 'stopped',
   PLAYING: 'playing',
-  PAUSED: 'paused',
+  PAUSED:  'paused',
   LOADING: 'loading'
 };
 
@@ -28,597 +29,89 @@ let currentTime = 0;
 let progressInterval = null;
 let isMinimized = false;
 
-// New highlighting and synchronization system
 let textHighlighter = null;
-let sentenceHighlighter = null;
-let audioSyncManager = null;
-let sentenceAudioSync = null;
-let simpleTextSync = null; // New simple sync system
-let paragraphDetector = null;
+let simpleTextSync = null;
+let wordSync = null;          // real-timing word highlighter (word-sync.js)
+let lastSelectionRange = null; // range of the text the user last selected
+let pendingReadRange = null;   // range to read next (set when resuming after a speed change)
 let visualFeedbackManager = null;
 let streamingPlayer = null;
-let isHighlightingEnabled = true; // Enable by default
+let audioCache = null;
+let currentStreamCache = null;
+let isHighlightingEnabled = true;
 let currentPlayingContainer = null;
 let isStreamingMode = false;
-let progressOverlay = null;
+let isBackendConnected = false;
 
-// Performance monitoring
-let performanceStats = {
-  highlightingTime: 0,
-  wordCount: 0,
-  lastUpdate: Date.now()
-};
 let userPreferences = {
   speed: 1.0,
   voice: 'af_bella',
   volume: 1.0,
   theme: 'auto',
   position: null,
-  crossfadingEnabled: true
+  crossfadingEnabled: true,
+  initialPlaybackDelay: 0,
+  continueAfterSelection: false,
+  prefsVersion: 2
 };
 
-// Load user preferences
+// Stored as its own key so widget preference saves never overwrite it.
+let extensionEnabled = true;
+
+// ---- Preferences ----
+
 async function loadPreferences() {
   try {
-    const stored = await chrome.storage.local.get(['readerBuddyPrefs']);
+    const stored = await chrome.storage.local.get(['readerBuddyPrefs', 'readerBuddyEnabled']);
     if (stored.readerBuddyPrefs) {
-      userPreferences = { ...userPreferences, ...stored.readerBuddyPrefs };
+      const saved = { ...stored.readerBuddyPrefs };
+      // v2: the start delay default went from 500 ms to none (audio now starts
+      // after the first sentence). Only change it if it was never customised.
+      if ((saved.prefsVersion || 1) < 2) {
+        if (saved.initialPlaybackDelay === 500) saved.initialPlaybackDelay = 0;
+        saved.prefsVersion = 2;
+        chrome.storage.local.set({ readerBuddyPrefs: { ...userPreferences, ...saved } }).catch(() => {});
+      }
+      userPreferences = { ...userPreferences, ...saved };
       currentSpeed = userPreferences.speed;
       currentVoice = userPreferences.voice;
       currentVolume = userPreferences.volume;
     }
+    if (typeof stored.readerBuddyEnabled === 'boolean') {
+      extensionEnabled = stored.readerBuddyEnabled;
+    }
   } catch (error) {
-    console.error('Failed to load preferences:', error);
+    console.error('[Reader Buddy] Failed to load preferences:', error);
   }
 }
 
-// Save user preferences
 async function savePreferences() {
   try {
     await chrome.storage.local.set({ readerBuddyPrefs: userPreferences });
   } catch (error) {
-    console.error('Failed to save preferences:', error);
+    console.error('[Reader Buddy] Failed to save preferences:', error);
   }
 }
 
-// Create enhanced floating widget
-function createFloatingWidget(x, y) {
-  removeFloatingWidget();
-  
-  floatingWidget = document.createElement('div');
-  floatingWidget.className = 'reader-buddy-widget';
-  floatingWidget.setAttribute('role', 'application');
-  floatingWidget.setAttribute('aria-label', 'Text to Speech Controls');
-  
-  // Apply theme
-  const theme = getTheme();
-  floatingWidget.setAttribute('data-theme', theme);
-  
-  // Set position (convert to viewport coordinates)
-  if (userPreferences.position) {
-    floatingWidget.style.left = `${userPreferences.position.x}px`;
-    floatingWidget.style.top = `${userPreferences.position.y}px`;
-  } else {
-    // Convert document coordinates to viewport coordinates
-    const viewportX = x - window.scrollX;
-    const viewportY = y - window.scrollY;
-    floatingWidget.style.left = `${viewportX}px`;
-    floatingWidget.style.top = `${viewportY}px`;
-  }
-  
-  floatingWidget.innerHTML = `
-    <div class="widget-header">
-      <div class="widget-drag-handle">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-          <circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/>
-          <circle cx="5" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="5" cy="19" r="2"/>
-          <circle cx="19" cy="5" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="19" cy="19" r="2"/>
-        </svg>
-      </div>
-      <span class="widget-title">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: middle; margin-right: 6px;">
-          <path d="M12 2L2 7v10c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-10-5z"/>
-          <path d="M9 12l2 2 4-4"/>
-        </svg>
-        Reader Buddy
-      </span>
-      <button class="widget-minimize" aria-label="Minimize">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <line x1="5" y1="12" x2="19" y2="12"/>
-        </svg>
-      </button>
-      <button class="widget-close" aria-label="Close">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-        </svg>
-      </button>
-    </div>
-    
-    <div class="widget-content">
-      <!-- Audio controls -->
-      <div class="audio-controls">
-        <button class="control-btn btn-skip-back" aria-label="Skip backward 5 seconds">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polygon points="19,20 9,12 19,4"/>
-            <line x1="5" y1="19" x2="5" y2="5"/>
-          </svg>
-        </button>
-        <button class="control-btn btn-play-pause" aria-label="Play">
-          <span class="play-icon">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
-              <polygon points="5,3 19,12 5,21"/>
-            </svg>
-          </span>
-          <span class="pause-icon" style="display: none;">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
-              <rect x="6" y="4" width="4" height="16"/>
-              <rect x="14" y="4" width="4" height="16"/>
-            </svg>
-          </span>
-          <span class="loading-icon" style="display: none;">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M21 12a9 9 0 11-6.219-8.56">
-                <animateTransform attributeName="transform" type="rotate" values="0 12 12;360 12 12" dur="1s" repeatCount="indefinite"/>
-              </path>
-            </svg>
-          </span>
-        </button>
-        <button class="control-btn btn-stop" aria-label="Stop">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-            <rect x="6" y="6" width="12" height="12"/>
-          </svg>
-        </button>
-        <button class="control-btn btn-skip-forward" aria-label="Skip forward 5 seconds">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polygon points="5,4 15,12 5,20"/>
-            <line x1="19" y1="5" x2="19" y2="19"/>
-          </svg>
-        </button>
-      </div>
-      
-      <!-- Progress bar -->
-      <div class="progress-container">
-        <span class="time-current">0:00</span>
-        <div class="progress-bar" role="slider" aria-label="Playback progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-          <div class="progress-fill"></div>
-          <div class="progress-handle"></div>
-        </div>
-        <span class="time-duration">0:00</span>
-      </div>
-      
-      <!-- Speed control -->
-      <div class="control-group">
-        <label for="speed-control">Speed:</label>
-        <input type="range" id="speed-control" class="speed-slider" min="0.5" max="4" step="0.25" value="${currentSpeed}" aria-label="Playback speed"/>
-        <span class="speed-value">${currentSpeed}x</span>
-      </div>
-      
-      <!-- Volume control -->
-      <div class="control-group">
-        <label for="volume-control">Volume:</label>
-        <input type="range" id="volume-control" class="volume-slider" min="0" max="1" step="0.1" value="${currentVolume}" aria-label="Volume"/>
-        <span class="volume-value">${Math.round(currentVolume * 100)}%</span>
-      </div>
-      
-      <!-- Voice selection -->
-      <div class="control-group">
-        <label for="voice-select">Voice:</label>
-        <select id="voice-select" class="voice-dropdown" aria-label="Voice selection">
-          <option value="af_bella">Bella (American Female)</option>
-          <option value="af_nicole">Nicole (American Female)</option>
-          <option value="af_sarah">Sarah (American Female)</option>
-          <option value="af_sky">Sky (American Female)</option>
-          <option value="am_adam">Adam (American Male)</option>
-          <option value="am_michael">Michael (American Male)</option>
-          <option value="bf_emma">Emma (British Female)</option>
-          <option value="bf_isabella">Isabella (British Female)</option>
-          <option value="bm_george">George (British Male)</option>
-          <option value="bm_lewis">Lewis (British Male)</option>
-          <option value="af_heart">Heart (American Female)</option>
-        </select>
-      </div>
-      
-      <!-- Crossfading toggle -->
-      <div class="control-group checkbox-group">
-        <label class="checkbox-label">
-          <input type="checkbox" id="crossfading-toggle" ${userPreferences.crossfadingEnabled ? 'checked' : ''} aria-label="Enable smooth audio crossfading"/>
-          <span class="checkbox-custom"></span>
-          <span class="checkbox-text">Smooth Crossfading</span>
-          <span class="checkbox-hint">Eliminates audio gaps between chunks</span>
-        </label>
-      </div>
-    </div>
-    
-    <div class="widget-minimized" style="display: none;">
-      <div class="widget-drag-handle-mini">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-          <circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/>
-        </svg>
-      </div>
-      <button class="btn-expand" aria-label="Expand">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polyline points="15,3 21,3 21,9"/><polyline points="9,21 3,21 3,15"/>
-          <line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>
-        </svg>
-      </button>
-      <button class="btn-play-pause-mini" aria-label="Play">
-        <span class="play-icon">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-            <polygon points="5,3 19,12 5,21"/>
-          </svg>
-        </span>
-        <span class="pause-icon" style="display: none;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-            <rect x="6" y="4" width="4" height="16"/>
-            <rect x="14" y="4" width="4" height="16"/>
-          </svg>
-        </span>
-        <span class="loading-icon" style="display: none;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M21 12a9 9 0 11-6.219-8.56">
-              <animateTransform attributeName="transform" type="rotate" values="0 12 12;360 12 12" dur="1s" repeatCount="indefinite"/>
-            </path>
-          </svg>
-        </span>
-      </button>
-      <button class="btn-stop-mini" aria-label="Stop">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-          <rect x="6" y="6" width="12" height="12"/>
-        </svg>
-      </button>
-      <button class="btn-close-mini" aria-label="Close">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-        </svg>
-      </button>
-    </div>
-  `;
-  
-  // Set initial values
-  const voiceSelect = floatingWidget.querySelector('#voice-select');
-  if (voiceSelect) {
-    voiceSelect.value = currentVoice;
-  }
-  
-  // Add event listeners
-  setupWidgetEventListeners();
-  
-  // Add to page with animation
-  document.body.appendChild(floatingWidget);
-  requestAnimationFrame(() => {
-    floatingWidget.classList.add('widget-visible');
-  });
-}
+// ---- Dragging ----
 
-// Setup widget event listeners
-function setupWidgetEventListeners() {
-  if (!floatingWidget) return;
-  
-  // Drag functionality - make entire header draggable
-  const widgetHeader = floatingWidget.querySelector('.widget-header');
-  if (widgetHeader) {
-    widgetHeader.addEventListener('mousedown', (e) => {
-      // Don't start dragging if clicking on buttons
-      if (e.target.closest('.widget-minimize') || e.target.closest('.widget-close')) {
-        return;
-      }
-      startDragging(e);
-    });
-  }
-  
-  // Also keep drag handle for minimized state
-  const dragHandleMini = floatingWidget.querySelector('.widget-drag-handle-mini');
-  if (dragHandleMini) {
-    dragHandleMini.addEventListener('mousedown', startDragging);
-  }
-  
-  // Control buttons
-  const closeBtn = floatingWidget.querySelector('.widget-close');
-  if (closeBtn) closeBtn.addEventListener('click', removeFloatingWidget);
-  
-  const minimizeBtn = floatingWidget.querySelector('.widget-minimize');
-  if (minimizeBtn) minimizeBtn.addEventListener('click', toggleMinimize);
-  
-  const expandBtn = floatingWidget.querySelector('.btn-expand');
-  if (expandBtn) expandBtn.addEventListener('click', toggleMinimize);
-  
-  // Mini controls
-  const playPauseMiniBtn = floatingWidget.querySelector('.btn-play-pause-mini');
-  if (playPauseMiniBtn) playPauseMiniBtn.addEventListener('click', togglePlayPause);
-  
-  const stopMiniBtn = floatingWidget.querySelector('.btn-stop-mini');
-  if (stopMiniBtn) stopMiniBtn.addEventListener('click', stopAudio);
-  
-  const closeMiniBtn = floatingWidget.querySelector('.btn-close-mini');
-  if (closeMiniBtn) closeMiniBtn.addEventListener('click', removeFloatingWidget);
-  
-  const playPauseBtn = floatingWidget.querySelector('.btn-play-pause');
-  if (playPauseBtn) playPauseBtn.addEventListener('click', togglePlayPause);
-  
-  const stopBtn = floatingWidget.querySelector('.btn-stop');
-  if (stopBtn) stopBtn.addEventListener('click', stopAudio);
-  
-  const skipBackBtn = floatingWidget.querySelector('.btn-skip-back');
-  if (skipBackBtn) skipBackBtn.addEventListener('click', () => skipAudio(-5));
-  
-  const skipForwardBtn = floatingWidget.querySelector('.btn-skip-forward');
-  if (skipForwardBtn) skipForwardBtn.addEventListener('click', () => skipAudio(5));
-  
-  // Sliders
-  const speedSlider = floatingWidget.querySelector('.speed-slider');
-  if (speedSlider) {
-    speedSlider.addEventListener('input', (e) => {
-      const newSpeed = parseFloat(e.target.value);
-      
-      // Only update if speed actually changed
-      if (newSpeed === currentSpeed) return;
-      
-      currentSpeed = newSpeed;
-      userPreferences.speed = currentSpeed;
-      const speedValue = floatingWidget.querySelector('.speed-value');
-      if (speedValue) speedValue.textContent = `${currentSpeed}x`;
-      
-      // For natural speed (not pitch shift), we need to regenerate audio
-      // Only apply playback rate to regular audio for compatibility
-      if (currentAudio && !isStreamingMode) {
-        currentAudio.playbackRate = currentSpeed;
-      }
-      
-      // For streaming mode, regenerate with new speed instead of pitch shifting
-      if (isStreamingMode && streamingPlayer && (audioState === AudioState.PLAYING || audioState === AudioState.PAUSED)) {
-        console.log('[Reader Buddy] Speed changed during streaming - regenerating audio');
-        
-        // Set loading state immediately
-        audioState = AudioState.LOADING;
-        updatePlayPauseButton();
-        showStatus(`Adjusting speed to ${currentSpeed}x...`);
-        
-        // Stop current playback
-        stopAudioOnly();
-        
-        // Regenerate with new speed after a brief delay
-        setTimeout(() => {
-          playSelectedText();
-        }, 100);
-      }
-      
-      // Update simple sync speed
-      if (simpleTextSync && simpleTextSync.getState().isActive) {
-        simpleTextSync.updateSpeed(currentSpeed);
-      }
-      savePreferences();
-    });
-  }
-  
-  const volumeSlider = floatingWidget.querySelector('.volume-slider');
-  if (volumeSlider) {
-    volumeSlider.addEventListener('input', (e) => {
-      currentVolume = parseFloat(e.target.value);
-      userPreferences.volume = currentVolume;
-      const volumeValue = floatingWidget.querySelector('.volume-value');
-      if (volumeValue) volumeValue.textContent = `${Math.round(currentVolume * 100)}%`;
-      if (currentAudio) {
-        currentAudio.volume = currentVolume;
-      }
-      // Update streaming player volume
-      if (isStreamingMode && streamingPlayer) {
-        streamingPlayer.setVolume(currentVolume);
-      }
-      savePreferences();
-    });
-  }
-  
-  // Voice selection
-  const voiceSelect = floatingWidget.querySelector('#voice-select');
-  if (voiceSelect) {
-    voiceSelect.addEventListener('change', (e) => {
-      currentVoice = e.target.value;
-      userPreferences.voice = currentVoice;
-      savePreferences();
-    });
-  }
-  
-  // Crossfading toggle
-  const crossfadingToggle = floatingWidget.querySelector('#crossfading-toggle');
-  if (crossfadingToggle) {
-    crossfadingToggle.addEventListener('change', (e) => {
-      userPreferences.crossfadingEnabled = e.target.checked;
-      
-      // Apply crossfading setting to streaming player
-      if (streamingPlayer && streamingPlayer.setCrossfadingEnabled) {
-        streamingPlayer.setCrossfadingEnabled(userPreferences.crossfadingEnabled);
-        console.log(`[Content] Crossfading ${userPreferences.crossfadingEnabled ? 'enabled' : 'disabled'}`);
-      }
-      
-      savePreferences();
-    });
-  }
-  
-  // Progress bar interaction
-  const progressBar = floatingWidget.querySelector('.progress-bar');
-  if (progressBar) {
-    progressBar.addEventListener('click', (e) => {
-      if (currentAudio && audioDuration > 0) {
-        const rect = progressBar.getBoundingClientRect();
-        const percent = (e.clientX - rect.left) / rect.width;
-        currentAudio.currentTime = percent * audioDuration;
-      }
-    });
-  }
-  
-  // Keyboard shortcuts (local to widget)
-  floatingWidget.addEventListener('keydown', handleWidgetKeyboard);
-}
-
-// Remove floating widget
-function removeFloatingWidget() {
-  if (floatingWidget) {
-    floatingWidget.classList.remove('widget-visible');
-    setTimeout(() => {
-      if (floatingWidget) {
-        floatingWidget.remove();
-        floatingWidget = null;
-      }
-    }, 300);
-    selectedTextCache = null;
-    stopAudio();
-  }
-}
-
-// Get current theme
-function getTheme() {
-  if (userPreferences.theme === 'auto') {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  }
-  return userPreferences.theme;
-}
-
-// Toggle minimize/expand
-function toggleMinimize() {
-  if (!floatingWidget) return;
-  
-  isMinimized = !isMinimized;
-  const content = floatingWidget.querySelector('.widget-content');
-  const minimized = floatingWidget.querySelector('.widget-minimized');
-  const header = floatingWidget.querySelector('.widget-header');
-  
-  if (content && minimized && header) {
-    if (isMinimized) {
-      content.style.display = 'none';
-      minimized.style.display = 'flex';
-      header.style.display = 'none';
-      floatingWidget.classList.add('minimized');
-    } else {
-      content.style.display = 'block';
-      minimized.style.display = 'none';
-      header.style.display = 'flex';
-      floatingWidget.classList.remove('minimized');
-    }
-  }
-}
-
-// Handle widget keyboard shortcuts
-function handleWidgetKeyboard(e) {
-  switch(e.key) {
-    case ' ':
-      e.preventDefault();
-      togglePlayPause();
-      break;
-    case 'Escape':
-      e.preventDefault();
-      removeFloatingWidget();
-      break;
-    case 'ArrowUp':
-      e.preventDefault();
-      adjustSpeed(0.25);
-      break;
-    case 'ArrowDown':
-      e.preventDefault();
-      adjustSpeed(-0.25);
-      break;
-    case 'ArrowLeft':
-      if (e.shiftKey) {
-        e.preventDefault();
-        skipAudio(-5);
-      }
-      break;
-    case 'ArrowRight':
-      if (e.shiftKey) {
-        e.preventDefault();
-        skipAudio(5);
-      }
-      break;
-  }
-}
-
-// Adjust playback speed
-function adjustSpeed(delta) {
-  const newSpeed = Math.max(0.5, Math.min(4, currentSpeed + delta));
-  if (floatingWidget) {
-    const speedSlider = floatingWidget.querySelector('.speed-slider');
-    if (speedSlider) {
-      speedSlider.value = newSpeed;
-      speedSlider.dispatchEvent(new Event('input'));
-    }
-  }
-}
-
-// Handle text selection
-document.addEventListener('mouseup', (e) => {
-  // Don't show widget if clicking on widget itself
-  if (e.target.closest('.reader-buddy-widget')) {
-    return;
-  }
-  
-  setTimeout(() => {
-    const selectedText = window.getSelection().toString().trim();
-    if (selectedText && selectedText.length > 0) {
-      // Cache the selected text
-      selectedTextCache = selectedText;
-      
-      // Only create widget if one doesn't already exist
-      if (!floatingWidget) {
-        // Get selection coordinates
-        const selection = window.getSelection();
-        if (selection.rangeCount > 0) {
-          const range = selection.getRangeAt(0);
-          const rect = range.getBoundingClientRect();
-          
-          // Position widget near selection with smart positioning
-          // Use viewport coordinates directly
-          let x = rect.left;
-          let y = rect.bottom + 10;
-          
-          // Adjust position to keep widget in viewport
-          const widgetWidth = 320;
-          const widgetHeight = 280;
-          
-          if (x + widgetWidth > window.innerWidth) {
-            x = window.innerWidth - widgetWidth - 20;
-          }
-          
-          if (y + widgetHeight > window.innerHeight) {
-            y = rect.top - widgetHeight - 10;
-          }
-          
-          // Convert back to document coordinates for createFloatingWidget
-          x += window.scrollX;
-          y += window.scrollY;
-          
-          createFloatingWidget(x, y);
-        }
-      }
-    }
-  }, 10);
-});
-
-// Don't need selectionchange handler anymore since we're keeping the widget persistent
-
-// Dragging functionality
 function startDragging(e) {
   if (!floatingWidget) return;
-  
   isDragging = true;
   const rect = floatingWidget.getBoundingClientRect();
   dragOffset.x = e.clientX - rect.left;
   dragOffset.y = e.clientY - rect.top;
-  
   document.addEventListener('mousemove', onDrag);
   document.addEventListener('mouseup', stopDragging);
-  
   floatingWidget.style.transition = 'none';
 }
 
 function onDrag(e) {
   if (!isDragging || !floatingWidget) return;
-  
-  // Use viewport coordinates for fixed positioning
   const x = e.clientX - dragOffset.x;
   const y = e.clientY - dragOffset.y;
-  
   floatingWidget.style.left = `${x}px`;
-  floatingWidget.style.top = `${y}px`;
-  
+  floatingWidget.style.top  = `${y}px`;
   widgetPosition.x = x;
   widgetPosition.y = y;
 }
@@ -627,893 +120,102 @@ function stopDragging() {
   isDragging = false;
   document.removeEventListener('mousemove', onDrag);
   document.removeEventListener('mouseup', stopDragging);
-  
   if (floatingWidget) {
     floatingWidget.style.transition = '';
-    
-    // Save position
     userPreferences.position = { x: widgetPosition.x, y: widgetPosition.y };
     savePreferences();
   }
 }
 
-// Toggle play/pause with debouncing and state validation
-function togglePlayPause() {
-  if (!floatingWidget) return;
-  
-  // Debounce rapid clicks
-  const now = Date.now();
-  if (now - lastButtonClickTime < BUTTON_DEBOUNCE_MS) {
-    console.log('[Reader Buddy] Button click debounced');
-    return;
-  }
-  lastButtonClickTime = now;
-  
-  console.log(`[Reader Buddy] Toggle play/pause - Current state: ${audioState}`);
-  
-  try {
-    switch (audioState) {
-      case AudioState.PLAYING:
-        pauseAudio();
-        break;
-      case AudioState.PAUSED:
-        resumeAudio();
-        break;
-      case AudioState.STOPPED:
-        playSelectedText();
-        break;
-      case AudioState.LOADING:
-        console.log('[Reader Buddy] Audio is loading, please wait...');
-        showStatus('Loading audio, please wait...');
-        break;
-      default:
-        console.warn('[Reader Buddy] Unknown audio state:', audioState);
-        audioState = AudioState.STOPPED;
-        updatePlayPauseButton();
-    }
-  } catch (error) {
-    console.error('[Reader Buddy] Error in togglePlayPause:', error);
-    showError('Failed to toggle playback');
-    audioState = AudioState.STOPPED;
-    updatePlayPauseButton();
-  }
-}
+// ---- Text sync initialization ----
 
-// Play selected text
-function playSelectedText() {
-  const textToRead = selectedTextCache || window.getSelection().toString().trim();
-  if (!textToRead) {
-    showError('No text selected');
-    return;
-  }
-  
-  // Set loading state
-  setAudioState(AudioState.LOADING);
-  showStatus('Generating speech...');
-  
-  // Initialize simple text sync for highlighting
-  if (simpleTextSync && textToRead.trim().length > 0) {
-    const startTime = performance.now();
-    const wordCount = textToRead.split(/\s+/).length;
-    
-    console.log('[Reader Buddy] Initializing simple text sync...');
-    console.log(`[Reader Buddy] Text length: ${textToRead.length}, Word count: ${wordCount}`);
-    
-    try {
-      // Find the container for the selected text
-      const selection = window.getSelection();
-      let container = null;
-      
-      if (selection.rangeCount > 0) {
-        const range = selection.getRangeAt(0);
-        container = range.commonAncestorContainer;
-        if (container.nodeType === Node.TEXT_NODE) {
-          container = container.parentElement;
-        }
-      }
-      
-      if (container) {
-        const success = simpleTextSync.initialize(textToRead, container);
-        if (success) {
-          isHighlightingEnabled = true;
-          currentPlayingContainer = container;
-          
-          // Set up progress callback
-          simpleTextSync.onProgress((progress) => {
-            console.log(`[Reader Buddy] Sync progress:`, progress);
-            // Update progress bar if visible
-            if (floatingWidget) {
-              const progressBar = floatingWidget.querySelector('.progress-fill');
-              if (progressBar) {
-                progressBar.style.width = `${progress.progress}%`;
-              }
-              const currentTimeSpan = floatingWidget.querySelector('.time-current');
-              if (currentTimeSpan) {
-                currentTimeSpan.textContent = formatTime(progress.elapsed);
-              }
-            }
-          });
-          
-          // Track performance
-          const endTime = performance.now();
-          performanceStats.highlightingTime = endTime - startTime;
-          performanceStats.wordCount = wordCount;
-          performanceStats.lastUpdate = Date.now();
-          
-          console.log(`[Reader Buddy] Simple sync initialized successfully:`, {
-            time: `${performanceStats.highlightingTime.toFixed(2)}ms`,
-            sentences: simpleTextSync.getState().sentences
-          });
-        } else {
-          console.warn('[Reader Buddy] Failed to initialize simple text sync');
-          isHighlightingEnabled = false;
-        }
-      } else {
-        console.warn('[Reader Buddy] No suitable container found for text sync');
-        isHighlightingEnabled = false;
-      }
-    } catch (error) {
-      console.error('[Reader Buddy] Error during sync initialization:', error);
-      isHighlightingEnabled = false;
+function initializeSimpleTextSync(textToRead) {
+  if (!simpleTextSync || !textToRead.trim()) return false;
+
+  console.log('[Reader Buddy] Initializing simple text sync…');
+
+  try {
+    const selection = window.getSelection();
+    let container = null;
+    if (selection.rangeCount > 0) {
+      const range = selection.getRangeAt(0);
+      container = range.commonAncestorContainer;
+      if (container.nodeType === Node.TEXT_NODE) container = container.parentElement;
     }
-  } else {
-    console.log('[Reader Buddy] Simple sync not initialized:', {
-      hasSimpleSync: !!simpleTextSync,
-      textLength: textToRead?.length || 0
+
+    if (!container) {
+      console.warn('[Reader Buddy] No container found for selected text');
+      // Clean up any leftover state from a previous chunk so the next
+      // streaming session starts with a blank slate.
+      simpleTextSync.cleanup();
+      return false;
+    }
+
+    const success = simpleTextSync.initialize(textToRead, container);
+    if (!success) {
+      console.warn('[Reader Buddy] Simple sync initialization failed');
+      return false;
+    }
+
+    isHighlightingEnabled = true;
+    currentPlayingContainer = container;
+
+    console.log('[Reader Buddy] Simple sync initialized:', {
+      sentences: simpleTextSync.getState().sentences
     });
-  }
-  
-  // Send message to background script with voice and speed
-  chrome.runtime.sendMessage({
-    action: 'readText',
-    text: textToRead,
-    voice: currentVoice,
-    speed: currentSpeed,
-    streaming: true  // Enable streaming by default
-  }, (response) => {
-    // Note: chrome.runtime.lastError can occur even on successful operations
-    // due to async nature of message passing. Only clean up highlighting
-    // if we have a real error and no audio is playing
-    if (chrome.runtime.lastError && !isPlaying) {
-      console.warn('[Reader Buddy] Runtime error:', chrome.runtime.lastError);
-      // Only show error and cleanup if we're sure it's a real failure
-      if (chrome.runtime.lastError.message && 
-          chrome.runtime.lastError.message.includes('Could not establish connection')) {
-        showError('Failed to communicate with extension. Please reload the page.');
-        hideStatus();
-        cleanupHighlighting();
-      }
-    }
-  });
-}
-
-// Clean up highlighting and synchronization
-function cleanupHighlighting() {
-  if (textHighlighter) {
-    textHighlighter.cleanup();
-  }
-  
-  if (sentenceHighlighter) {
-    sentenceHighlighter.cleanup();
-  }
-  
-  if (audioSyncManager) {
-    audioSyncManager.cleanup();
-  }
-  
-  if (sentenceAudioSync) {
-    sentenceAudioSync.reset();
-  }
-  
-  if (simpleTextSync) {
-    simpleTextSync.cleanup();
-  }
-  
-  if (currentPlayingContainer) {
-    currentPlayingContainer.classList.remove('rb-text-interactive', 'rb-playing', 'rb-text-synced');
-    currentPlayingContainer = null;
-  }
-  
-  // Progress overlay disabled
-  // removeProgressOverlay();
-  
-  isHighlightingEnabled = true; // Keep enabled for next use
-}
-
-// Clean up all extension systems (when extension is disabled/removed)
-function cleanupAllSystems() {
-  cleanupHighlighting();
-  
-  if (paragraphDetector) {
-    paragraphDetector.cleanup();
-  }
-  
-  if (visualFeedbackManager) {
-    visualFeedbackManager.cleanup();
-  }
-}
-
-// Pause audio
-function pauseAudio() {
-  if (audioState !== AudioState.PLAYING) {
-    console.warn('[Reader Buddy] Cannot pause - not currently playing');
-    return;
-  }
-  
-  try {
-    if (isStreamingMode && streamingPlayer) {
-      streamingPlayer.pause();
-      setAudioState(AudioState.PAUSED);
-      
-      // Pause synchronization
-      if (audioSyncManager) {
-        audioSyncManager.pause();
-      }
-      
-      if (sentenceAudioSync) {
-        sentenceAudioSync.pause();
-      }
-      
-      if (simpleTextSync) {
-        simpleTextSync.pause();
-      }
-      
-      console.log('[Reader Buddy] Streaming audio paused');
-    } else if (currentAudio) {
-      currentAudio.pause();
-      setAudioState(AudioState.PAUSED);
-      clearInterval(progressInterval);
-      
-      // Pause synchronization
-      if (audioSyncManager) {
-        audioSyncManager.pause();
-      }
-      
-      if (simpleTextSync) {
-        simpleTextSync.pause();
-      }
-      
-      console.log('[Reader Buddy] Audio paused, highlighting preserved');
-    } else {
-      console.error('[Reader Buddy] No audio to pause');
-      setAudioState(AudioState.STOPPED);
-    }
+    return true;
   } catch (error) {
-    console.error('[Reader Buddy] Error pausing audio:', error);
-    showError('Failed to pause audio');
-    audioState = AudioState.STOPPED;
-    updatePlayPauseButton();
+    console.error('[Reader Buddy] Error initializing simple text sync:', error);
+    return false;
   }
 }
 
-// Resume audio
-function resumeAudio() {
-  if (audioState !== AudioState.PAUSED) {
-    console.warn('[Reader Buddy] Cannot resume - not currently paused');
-    return;
-  }
-  
-  try {
-    if (isStreamingMode && streamingPlayer) {
-      streamingPlayer.resume(); // Use proper resume method
-      audioState = AudioState.PLAYING;
-      updatePlayPauseButton();
-      
-      // Resume synchronization
-      if (audioSyncManager) {
-        audioSyncManager.resume();
-      }
-      
-      if (sentenceAudioSync) {
-        sentenceAudioSync.resume();
-      }
-      
-      if (simpleTextSync) {
-        simpleTextSync.resume();
-      }
-      
-      console.log('[Reader Buddy] Streaming audio resumed');
-    } else if (currentAudio) {
-      currentAudio.play().then(() => {
-        setAudioState(AudioState.PLAYING);
-        startProgressTracking();
-        
-        // Resume synchronization
-        if (audioSyncManager) {
-          audioSyncManager.resume();
-        }
-        
-        if (simpleTextSync) {
-          simpleTextSync.resume();
-        }
-        
-        console.log('[Reader Buddy] Audio resumed');
-      }).catch(error => {
-        console.error('[Reader Buddy] Resume failed:', error);
-        showError('Failed to resume audio');
-        audioState = AudioState.STOPPED;
-        updatePlayPauseButton();
-      });
-    } else {
-      console.error('[Reader Buddy] No audio to resume');
-      setAudioState(AudioState.STOPPED);
-    }
-  } catch (error) {
-    console.error('[Reader Buddy] Error resuming audio:', error);
-    showError('Failed to resume audio');
-    audioState = AudioState.STOPPED;
-    updatePlayPauseButton();
-  }
-}
+// ---- System initialization ----
 
-// Skip audio forward/backward
-function skipAudio(seconds) {
-  if (currentAudio) {
-    currentAudio.currentTime = Math.max(0, Math.min(audioDuration, currentAudio.currentTime + seconds));
-    updateProgress();
-  }
-}
-
-// Helper function to safely set audio state
-function setAudioState(newState) {
-  const oldState = audioState;
-  audioState = newState;
-  console.log(`[Reader Buddy] Audio state changed: ${oldState} -> ${newState}`);
-  updatePlayPauseButton();
-}
-
-// Update play/pause button
-function updatePlayPauseButton() {
-  if (!floatingWidget) return;
-  
-  const isShowingPause = audioState === AudioState.PLAYING;
-  const isLoading = audioState === AudioState.LOADING;
-  
-  // Update main play/pause button
-  const playIcon = floatingWidget.querySelector('.btn-play-pause .play-icon');
-  const pauseIcon = floatingWidget.querySelector('.btn-play-pause .pause-icon');
-  const loadingIcon = floatingWidget.querySelector('.btn-play-pause .loading-icon');
-  const button = floatingWidget.querySelector('.btn-play-pause');
-  
-  if (playIcon && pauseIcon && button) {
-    if (isLoading && loadingIcon) {
-      playIcon.style.display = 'none';
-      pauseIcon.style.display = 'none';
-      loadingIcon.style.display = 'inline';
-      button.setAttribute('aria-label', 'Loading...');
-    } else if (isShowingPause) {
-      playIcon.style.display = 'none';
-      pauseIcon.style.display = 'inline';
-      if (loadingIcon) loadingIcon.style.display = 'none';
-      button.setAttribute('aria-label', 'Pause');
-    } else {
-      playIcon.style.display = 'inline';
-      pauseIcon.style.display = 'none';
-      if (loadingIcon) loadingIcon.style.display = 'none';
-      button.setAttribute('aria-label', 'Play');
-    }
-    button.disabled = isLoading;
-    button.style.opacity = isLoading ? '0.7' : '1';
-  }
-  
-  // Update mini play/pause button
-  const playIconMini = floatingWidget.querySelector('.btn-play-pause-mini .play-icon');
-  const pauseIconMini = floatingWidget.querySelector('.btn-play-pause-mini .pause-icon');
-  const loadingIconMini = floatingWidget.querySelector('.btn-play-pause-mini .loading-icon');
-  const buttonMini = floatingWidget.querySelector('.btn-play-pause-mini');
-  
-  if (playIconMini && pauseIconMini && buttonMini) {
-    if (isLoading && loadingIconMini) {
-      playIconMini.style.display = 'none';
-      pauseIconMini.style.display = 'none';
-      loadingIconMini.style.display = 'inline';
-      buttonMini.setAttribute('aria-label', 'Loading...');
-    } else if (isShowingPause) {
-      playIconMini.style.display = 'none';
-      pauseIconMini.style.display = 'inline';
-      if (loadingIconMini) loadingIconMini.style.display = 'none';
-      buttonMini.setAttribute('aria-label', 'Pause');
-    } else {
-      playIconMini.style.display = 'inline';
-      pauseIconMini.style.display = 'none';
-      if (loadingIconMini) loadingIconMini.style.display = 'none';
-      buttonMini.setAttribute('aria-label', 'Play');
-    }
-    buttonMini.disabled = isLoading;
-    buttonMini.style.opacity = isLoading ? '0.7' : '1';
-  }
-}
-
-// Play audio with enhanced features
-function playAudio(audioUrl) {
-  // Only stop the audio, not the highlighting
-  stopAudioOnly();
-  showStatus('Loading audio...');
-  setAudioState(AudioState.LOADING);
-  
-  currentAudio = new Audio(audioUrl);
-  currentAudio.playbackRate = currentSpeed;
-  currentAudio.volume = currentVolume;
-  
-  // Add error handling
-  currentAudio.addEventListener('error', (e) => {
-    console.error('Audio error:', e);
-    showError('Failed to play audio. Make sure the backend server is running.');
-    hideStatus();
-    audioState = AudioState.STOPPED;
-    updatePlayPauseButton();
-  });
-  
-  currentAudio.addEventListener('loadedmetadata', () => {
-    audioDuration = currentAudio.duration;
-    updateProgress();
-    
-    // Start simple sync if not already started
-    if (simpleTextSync && isHighlightingEnabled && !simpleTextSync.getState().isActive) {
-      console.log('[Reader Buddy] Starting simple sync after metadata loaded');
-      simpleTextSync.start(currentSpeed);
-      
-      if (currentPlayingContainer) {
-        currentPlayingContainer.classList.add('rb-playing');
-      }
-    }
-  });
-  
-  currentAudio.addEventListener('play', () => {
-    showStatus('Playing...');
-    audioState = AudioState.PLAYING;
-    updatePlayPauseButton();
-    startProgressTracking();
-    
-    console.log('[Reader Buddy] Audio started playing, highlighting status:', {
-      isHighlightingEnabled,
-      hasSimpleSync: !!simpleTextSync,
-      syncActive: simpleTextSync?.getState().isActive
-    });
-    
-    // Start simple text synchronization
-    if (simpleTextSync && isHighlightingEnabled) {
-      console.log('[Reader Buddy] Starting simple text sync with speed:', currentSpeed);
-      simpleTextSync.start(currentSpeed);
-      
-      // Add playing indicator to container
-      if (currentPlayingContainer) {
-        currentPlayingContainer.classList.add('rb-playing');
-      }
-      
-      // Show visual feedback for reading progress
-      if (visualFeedbackManager) {
-        visualFeedbackManager.showProgressBar();
-        visualFeedbackManager.addTextInteractionFeedback(currentPlayingContainer);
-      }
-      
-      console.log('[Reader Buddy] Simple text synchronization started successfully');
-    } else {
-      console.log('[Reader Buddy] Sync not started:', {
-        hasSimpleSync: !!simpleTextSync,
-        isHighlightingEnabled
-      });
-    }
-    
-    setTimeout(hideStatus, 1000);
-  });
-  
-  currentAudio.play().catch(error => {
-    console.error('Playback failed:', error);
-    showError('Failed to play audio: ' + error.message);
-    hideStatus();
-    isPlaying = false;
-    updatePlayPauseButton();
-  });
-  
-  currentAudio.addEventListener('ended', () => {
-    audioState = AudioState.STOPPED;
-    updatePlayPauseButton();
-    clearInterval(progressInterval);
-    currentTime = 0;
-    updateProgress();
-    
-    // Hide visual feedback
-    if (visualFeedbackManager) {
-      visualFeedbackManager.hideProgressBar();
-    }
-    
-    // Clean up highlighting only when audio naturally ends
-    cleanupHighlighting();
-    
-    console.log('[Reader Buddy] Audio playback ended, highlighting cleaned up');
-  });
-}
-
-// Start progress tracking
-function startProgressTracking() {
-  clearInterval(progressInterval);
-  progressInterval = setInterval(updateProgress, 100);
-}
-
-// Update progress bar
-function updateProgress() {
-  if (!floatingWidget || !currentAudio) return;
-  
-  const current = currentAudio ? currentAudio.currentTime : 0;
-  const duration = audioDuration || 0;
-  const percent = duration > 0 ? (current / duration) * 100 : 0;
-  
-  const progressFill = floatingWidget.querySelector('.progress-fill');
-  const progressHandle = floatingWidget.querySelector('.progress-handle');
-  const currentTimeSpan = floatingWidget.querySelector('.time-current');
-  const durationSpan = floatingWidget.querySelector('.time-duration');
-  
-  if (progressFill) progressFill.style.width = `${percent}%`;
-  if (progressHandle) progressHandle.style.left = `${percent}%`;
-  if (currentTimeSpan) currentTimeSpan.textContent = formatTime(current);
-  if (durationSpan) durationSpan.textContent = formatTime(duration);
-  
-  // Update ARIA attributes
-  const progressBar = floatingWidget.querySelector('.progress-bar');
-  if (progressBar) progressBar.setAttribute('aria-valuenow', Math.round(percent));
-}
-
-// Format time in mm:ss
-function formatTime(seconds) {
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
-}
-
-// Stop audio only (without cleaning up highlighting)
-function stopAudioOnly() {
-  try {
-    if (isStreamingMode && streamingPlayer) {
-      streamingPlayer.stop();
-      isStreamingMode = false;
-    }
-    
-    if (currentAudio) {
-      currentAudio.pause();
-      currentAudio.currentTime = 0;
-      currentAudio = null;
-    }
-    
-    audioState = AudioState.STOPPED;
-    currentTime = 0;
-    clearInterval(progressInterval);
-    updatePlayPauseButton();
-    updateProgress();
-    
-    // Pause synchronization but don't clean it up
-    if (audioSyncManager) {
-      audioSyncManager.pause();
-    }
-    
-    if (simpleTextSync) {
-      simpleTextSync.pause();
-    }
-  } catch (error) {
-    console.error('[Reader Buddy] Error in stopAudioOnly:', error);
-    audioState = AudioState.STOPPED;
-    updatePlayPauseButton();
-  }
-}
-
-// Stop audio and clean up everything
-function stopAudio() {
-  stopAudioOnly();
-  
-  // Hide visual feedback
-  if (visualFeedbackManager) {
-    visualFeedbackManager.hideProgressBar();
-  }
-  
-  // Clean up highlighting and synchronization
-  cleanupHighlighting();
-}
-
-// Show error message
-function showError(message) {
-  const errorDiv = document.createElement('div');
-  errorDiv.className = 'reader-buddy-error';
-  errorDiv.textContent = message;
-  
-  document.body.appendChild(errorDiv);
-  
-  setTimeout(() => {
-    if (errorDiv && errorDiv.parentNode) {
-      errorDiv.remove();
-    }
-  }, 5000);
-}
-
-// Show status message
-function showStatus(message) {
-  hideStatus(); // Remove any existing status
-  
-  const statusDiv = document.createElement('div');
-  statusDiv.id = 'reader-buddy-status';
-  statusDiv.innerHTML = `
-    <div style="display: flex; align-items: center; gap: 8px;">
-      <div class="reader-buddy-spinner"></div>
-      <span>${message}</span>
-    </div>
-  `;
-  
-  document.body.appendChild(statusDiv);
-}
-
-// Hide status message
-function hideStatus() {
-  const statusDiv = document.getElementById('reader-buddy-status');
-  if (statusDiv && statusDiv.parentNode) {
-    statusDiv.remove();
-  }
-}
-
-// Create progress overlay for streaming
-function createProgressOverlay() {
-  if (progressOverlay) return;
-  
-  progressOverlay = document.createElement('div');
-  progressOverlay.className = 'rb-progress-overlay';
-  progressOverlay.style.opacity = '0';
-  progressOverlay.innerHTML = `
-    <span class="rb-progress-text">Sentence 1 of 1</span>
-    <div class="rb-progress-bar-mini">
-      <div class="rb-progress-fill-mini" style="width: 0%"></div>
-    </div>
-  `;
-  
-  document.body.appendChild(progressOverlay);
-  
-  // Fade in
-  setTimeout(() => {
-    progressOverlay.style.opacity = '1';
-  }, 100);
-}
-
-// Update progress overlay
-function updateProgressOverlay(current, total, percentage) {
-  if (!progressOverlay) return;
-  
-  const textElement = progressOverlay.querySelector('.rb-progress-text');
-  const fillElement = progressOverlay.querySelector('.rb-progress-fill-mini');
-  
-  if (textElement) {
-    textElement.textContent = `Sentence ${current + 1} of ${total}`;
-  }
-  
-  if (fillElement) {
-    fillElement.style.width = `${percentage}%`;
-  }
-}
-
-// Remove progress overlay
-function removeProgressOverlay() {
-  if (!progressOverlay) return;
-  
-  progressOverlay.style.opacity = '0';
-  setTimeout(() => {
-    if (progressOverlay && progressOverlay.parentNode) {
-      progressOverlay.remove();
-      progressOverlay = null;
-    }
-  }, 300);
-}
-
-// Listen for messages from background script
-chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  if (request.action === 'streamStart') {
-    handleStreamStart(request);
-  } else if (request.action === 'audioChunk') {
-    handleAudioChunk(request);
-  } else if (request.action === 'streamEnd') {
-    handleStreamEnd(request);
-  } else if (request.action === 'playAudio') {
-    playAudio(request.audioUrl);
-  } else if (request.action === 'stopAudio') {
-    stopAudio();
-  } else if (request.action === 'showError') {
-    showError(request.message);
-  } else if (request.action === 'getSelectedText') {
-    const selectedText = window.getSelection().toString().trim();
-    sendResponse({ text: selectedText });
-  } else if (request.action === 'connectionStatus') {
-    // Handle connection status updates
-    if (!request.connected && floatingWidget) {
-      showError('Lost connection to TTS server. Trying to reconnect...');
-    }
-  }
-});
-
-// Handle streaming start
-function handleStreamStart(data) {
-  console.log('[Reader Buddy] Stream started:', data);
-  isStreamingMode = true;
-  audioState = AudioState.PLAYING;  // Set playing state
-  
-  if (streamingPlayer) {
-    streamingPlayer.startStreaming(data.sampleRate || 24000);
-    // Set initial volume only (speed is handled at TTS generation level)
-    streamingPlayer.setVolume(currentVolume);
-    // Note: Don't set playback rate here - speed should be handled by TTS backend
-  }
-  
-  // Use simple text sync for streaming
-  if (isHighlightingEnabled && selectedTextCache && simpleTextSync) {
-    // Simple sync is already initialized in playSelectedText
-    // Just ensure it's started
-    if (!simpleTextSync.getState().isActive) {
-      console.log('[Reader Buddy] Starting simple sync for streaming');
-      simpleTextSync.start(currentSpeed);
-    }
-  }
-  
-  // Progress overlay disabled - no longer showing sentence counter
-  // createProgressOverlay();
-  // updateProgressOverlay(0, data.totalSentences || 1, 0);
-  
-  // Don't show excessive notifications
-  // Only show brief status
-  showStatus('Starting...');
-  setTimeout(hideStatus, 1000);
-  updatePlayPauseButton();  // Update button state
-}
-
-// Handle audio chunk
-function handleAudioChunk(data) {
-  if (!streamingPlayer || !isStreamingMode) {
-    console.warn('[Reader Buddy] Received audio chunk but not in streaming mode');
-    return;
-  }
-  
-  // Add chunk to streaming player with batch information
-  streamingPlayer.addChunk(data.chunk, data.chunkIndex, data.batchComplete);
-  
-  // Hide status after first chunk
-  if (data.chunkIndex === 0) {
-    hideStatus();
-  }
-  
-  // Log batch information for debugging
-  if (data.batchComplete) {
-    console.log(`[Reader Buddy] Batch complete: sentences ${data.batchStart}-${data.batchEnd}`);
-  }
-  
-  // Simple sync handles timing automatically
-}
-
-// Handle streaming end
-function handleStreamEnd(data) {
-  console.log('[Reader Buddy] Stream ended:', data);
-  isStreamingMode = false;
-  
-  if (streamingPlayer) {
-    streamingPlayer.endStreaming();
-  }
-  
-  // Progress overlay disabled
-  // setTimeout(() => {
-  //   removeProgressOverlay();
-  // }, 2000);
-  
-  // Don't show completion toast - let the audio speak for itself
-  console.log(`[Reader Buddy] Audio duration: ${data.duration.toFixed(1)}s`);
-}
-
-// Update progress for streaming audio
-function updateStreamingProgress(progress) {
-  if (!floatingWidget) return;
-  
-  const progressFill = floatingWidget.querySelector('.progress-fill');
-  const progressHandle = floatingWidget.querySelector('.progress-handle');
-  const currentTimeSpan = floatingWidget.querySelector('.time-current');
-  const durationSpan = floatingWidget.querySelector('.time-duration');
-  
-  if (progressFill) progressFill.style.width = `${progress.progress}%`;
-  if (progressHandle) progressHandle.style.left = `${progress.progress}%`;
-  if (currentTimeSpan) currentTimeSpan.textContent = formatTime(progress.currentTime);
-  if (durationSpan) durationSpan.textContent = formatTime(progress.duration);
-  
-  // Update ARIA attributes
-  const progressBar = floatingWidget.querySelector('.progress-bar');
-  if (progressBar) progressBar.setAttribute('aria-valuenow', Math.round(progress.progress));
-  
-  // Update visual feedback manager progress
-  if (visualFeedbackManager) {
-    visualFeedbackManager.updateProgress(progress.progress);
-  }
-}
-
-// Global keyboard shortcuts
-document.addEventListener('keydown', (e) => {
-  // Only handle if widget is visible and not focused on an input
-  if (floatingWidget && !e.target.matches('input, select, textarea')) {
-    if (e.key === ' ' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
-      e.preventDefault();
-      togglePlayPause();
-    }
-  }
-});
-
-// Clean up on page unload
-window.addEventListener('unload', () => {
-  stopAudio();
-  removeFloatingWidget();
-  cleanupAllSystems();
-});
-
-// Initialize highlighting and synchronization systems
 function initializeHighlightingSystem() {
   if (!textHighlighter) {
     textHighlighter = new TextHighlighter();
   }
-  
+
   if (!simpleTextSync) {
     simpleTextSync = new SimpleTextSync();
   }
-  
-  if (!audioSyncManager) {
-    audioSyncManager = new AudioSyncManager();
-    audioSyncManager.initialize(textHighlighter);
-    
-    // Set up callbacks for synchronization events
-    audioSyncManager.setCallbacks(
-      (wordIndex, wordTiming) => {
-        // Word change callback
-        console.log(`Current word: ${wordIndex}`, wordTiming);
-      },
-      (progress, currentTime) => {
-        // Progress callback - update the existing progress system
-        updateProgressFromSync(progress, currentTime);
-      }
-    );
+
+  if (!wordSync && window.WordSync) {
+    wordSync = new WordSync();
   }
-  
-  if (!paragraphDetector) {
-    paragraphDetector = new ParagraphDetector();
-    
-    // Initialize with callback to handle paragraph play button clicks
-    paragraphDetector.initialize((text, element) => {
-      handleParagraphPlay(text, element);
-    });
-  }
-  
+
   if (!visualFeedbackManager) {
     visualFeedbackManager = new VisualFeedbackManager();
     visualFeedbackManager.initialize();
   }
-  
+
   if (!streamingPlayer) {
     streamingPlayer = new StreamingAudioPlayer();
-    
-    // Apply crossfading preference
+
     if (streamingPlayer.setCrossfadingEnabled) {
       streamingPlayer.setCrossfadingEnabled(userPreferences.crossfadingEnabled);
-      console.log(`[Content] Initialized streaming player with crossfading ${userPreferences.crossfadingEnabled ? 'enabled' : 'disabled'}`);
     }
-    
-    // Set up streaming player callbacks
+    if (streamingPlayer.setInitialDelay) {
+      streamingPlayer.setInitialDelay(userPreferences.initialPlaybackDelay);
+    }
+
     streamingPlayer.setCallbacks(
       () => {
         // onPlay
         console.log('[Reader Buddy] Streaming playback started');
-        isPlaying = true;
-        isPaused = false;
+        audioState = AudioState.PLAYING;
         updatePlayPauseButton();
       },
       () => {
-        // onEnded
+        // onEnded — delegates to audio-playback.js to handle chunk queue or final cleanup
         console.log('[Reader Buddy] Streaming playback ended');
-        audioState = AudioState.STOPPED;
-        updatePlayPauseButton();
-        cleanupHighlighting();
-        if (visualFeedbackManager) {
-          visualFeedbackManager.hideProgressBar();
-        }
+        onChunkEnded();
       },
       (error) => {
         // onError
         console.error('[Reader Buddy] Streaming error:', error);
-        showError('Audio streaming error: ' + error.message);
+        showError(`Audio streaming error: ${error.message}`);
       },
       (progress) => {
         // onProgress
@@ -1523,87 +225,222 @@ function initializeHighlightingSystem() {
   }
 }
 
-// Handle paragraph play button clicks
-function handleParagraphPlay(text, element) {
-  console.log('Playing paragraph:', text.substring(0, 50) + '...');
-  
-  // Stop any current playback
-  stopAudio();
-  
-  // Cache the paragraph text
-  selectedTextCache = text;
-  
-  // Create or show the widget near the paragraph
-  if (!floatingWidget) {
-    const rect = element.getBoundingClientRect();
-    // Use viewport coordinates directly
-    let x = rect.left;
-    let y = rect.top - 10;
-    
-    // Adjust position to keep widget in viewport
-    const widgetWidth = 320;
-    const widgetHeight = 280;
-    
-    if (x + widgetWidth > window.innerWidth) {
-      x = window.innerWidth - widgetWidth - 20;
-    }
-    
-    if (y < 0) {
-      y = rect.bottom + 10;
-    }
-    
-    // Convert back to document coordinates for createFloatingWidget
-    x += window.scrollX;
-    y += window.scrollY;
-    
-    createFloatingWidget(x, y);
+async function initializeAudioCache() {
+  try {
+    audioCache = new AudioCacheManager();
+    console.log('[Reader Buddy] Audio cache initialized');
+    setTimeout(async () => {
+      const stats = await audioCache.getCacheSize();
+      console.log('[Reader Buddy] Cache size:', audioCache.formatSize(stats.totalUsage));
+    }, 1000);
+  } catch (error) {
+    console.error('[Reader Buddy] Failed to initialize audio cache:', error);
   }
-  
-  // Start playing the paragraph
-  setTimeout(() => {
-    playSelectedText();
-  }, 100);
 }
 
-// Handle word click events from the highlighter
-document.addEventListener('readerBuddyWordClick', (event) => {
-  const { wordIndex, timestamp } = event.detail;
-  
-  if (audioSyncManager && currentAudio && isPlaying) {
-    // Jump to the clicked word position
-    audioSyncManager.jumpToWord(wordIndex);
+// ---- Event listeners ----
+
+// Text selection → show widget
+document.addEventListener('mouseup', (e) => {
+  if (!extensionEnabled) return;
+  if (e.target.closest('.reader-buddy-widget')) return;
+  setTimeout(() => {
+    try {
+      const selectedText = window.getSelection().toString().trim();
+      if (!selectedText) return;
+      // Require at least 3 words to avoid triggering on accidental selections
+      if (selectedText.split(/\s+/).length < 3) return;
+      // Don't re-show after the user explicitly dismissed the widget for this text
+      if (selectedText === userDismissedText) return;
+      selectedTextCache = selectedText;
+      const sel = window.getSelection();
+      if (sel.rangeCount > 0) lastSelectionRange = sel.getRangeAt(0).cloneRange();
+      if (floatingWidget) return;
+
+      const selection = window.getSelection();
+      if (selection.rangeCount === 0) return;
+      const rect = selection.getRangeAt(0).getBoundingClientRect();
+
+      let x = rect.left;
+      let y = rect.bottom + 10;
+      if (x + 320 > window.innerWidth)  x = window.innerWidth - 340;
+      if (y + 280 > window.innerHeight) y = rect.top - 290;
+
+      createFloatingWidget(x + window.scrollX, y + window.scrollY);
+    } catch (err) {
+      console.error('[Reader Buddy] Widget creation failed:', err);
+    }
+  }, 10);
+});
+
+// ---- Reading without selecting ----
+
+let lastContextPoint = null; // where the page was right-clicked ("Read from here")
+
+function caretAt(x, y) {
+  if (document.caretRangeFromPoint) {
+    const r = document.caretRangeFromPoint(x, y);
+    return r ? { node: r.startContainer, offset: r.startOffset } : null;
+  }
+  if (document.caretPositionFromPoint) {
+    const p = document.caretPositionFromPoint(x, y);
+    return p ? { node: p.offsetNode, offset: p.offset } : null;
+  }
+  return null;
+}
+
+function ensureWidget() {
+  if (!floatingWidget) {
+    createFloatingWidget(window.innerWidth / 2 + window.scrollX, 60 + window.scrollY);
+  }
+}
+
+function readFromPoint(point) {
+  if (!point || !point.node) {
+    showError('Couldn\'t find text there');
+    return;
+  }
+  ensureWidget();
+  startArticleRead(point.node, point.offset);
+}
+
+document.addEventListener('contextmenu', (e) => {
+  lastContextPoint = caretAt(e.clientX, e.clientY);
+}, true);
+
+// Alt (Option) + click on text: read from that sentence to the end of the article
+document.addEventListener('click', (e) => {
+  if (!extensionEnabled || !e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  if (e.target.closest && e.target.closest('.reader-buddy-widget, input, textarea, select, [contenteditable="true"]')) return;
+  const point = caretAt(e.clientX, e.clientY);
+  if (!point || point.node.nodeType !== Node.TEXT_NODE) return;
+  e.preventDefault();   // Alt+click on a link would otherwise download it
+  e.stopPropagation();
+  readFromPoint(point);
+}, true);
+
+// Global spacebar shortcut
+document.addEventListener('keydown', (e) => {
+  if (floatingWidget && !e.target.matches('input, select, textarea')) {
+    if (e.key === ' ' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      togglePlayPause();
+    }
   }
 });
 
-// Update progress bar from sync manager
-function updateProgressFromSync(progress, currentTime) {
-  if (!floatingWidget) return;
-  
-  const progressFill = floatingWidget.querySelector('.progress-fill');
-  const progressHandle = floatingWidget.querySelector('.progress-handle');
-  const currentTimeSpan = floatingWidget.querySelector('.time-current');
-  
-  if (progressFill) progressFill.style.width = `${progress}%`;
-  if (progressHandle) progressHandle.style.left = `${progress}%`;
-  if (currentTimeSpan) currentTimeSpan.textContent = formatTime(currentTime);
-  
-  // Update ARIA attributes
-  const progressBar = floatingWidget.querySelector('.progress-bar');
-  if (progressBar) progressBar.setAttribute('aria-valuenow', Math.round(progress));
-  
-  // Update visual feedback manager progress
-  if (visualFeedbackManager) {
-    visualFeedbackManager.updateProgress(progress);
+// Stop audio when page is hidden (replaces blocked 'unload' in MV3)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    stopAudio();
+    removeFloatingWidget();
+    cleanupAllSystems();
   }
+});
+
+// On Reader Buddy's own reader page (reader.html), messages come through the
+// runtime and say which tab they're for; everything else isn't for us
+const IS_READER_PAGE = location.protocol === 'chrome-extension:';
+let readerTabId = null;
+if (IS_READER_PAGE && chrome.tabs && chrome.tabs.getCurrent) {
+  chrome.tabs.getCurrent((tab) => { readerTabId = tab ? tab.id : null; });
 }
 
-// Initialize preferences and systems on load
-loadPreferences();
-initializeHighlightingSystem();
+// Messages from background service worker
+chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (IS_READER_PAGE) {
+    if (request.readerTabId === undefined) return;   // meant for the background or a web tab
+    if (request.readerTabId !== '*' && request.readerTabId !== readerTabId) return; // another reader tab
+  }
+  switch (request.action) {
+    case 'streamStart':       handleStreamStart(request);  break;
+    case 'audioChunk':        handleAudioChunk(request);   break;
+    case 'streamEnd':         handleStreamEnd(request);    break;
+    case 'playAudio':         playAudio(request.audioUrl); break;
+    case 'stopAudio':         stopAudio();                 break;
+    case 'showError':         showError(request.message);  break;
+    case 'getSelectedText': {
+      const text = selectedTextCache || window.getSelection().toString().trim();
+      sendResponse({ text });
+      break;
+    }
+    case 'readSelectedText': {
+      if (!extensionEnabled) return;
+      const text = window.getSelection().toString().trim() || selectedTextCache;
+      if (!text) { showError('No text selected'); return; }
+      selectedTextCache = text;
+      const sel = window.getSelection();
+      if (sel.rangeCount > 0 && !sel.isCollapsed) lastSelectionRange = sel.getRangeAt(0).cloneRange();
+      if (!floatingWidget) {
+        createFloatingWidget(
+          window.innerWidth / 2 + window.scrollX,
+          60 + window.scrollY
+        );
+      }
+      playSelectedText();
+      break;
+    }
+    case 'readFromHere':
+      if (!extensionEnabled) return;
+      readFromPoint(lastContextPoint);
+      break;
+    case 'readPage':
+      if (!extensionEnabled) return;
+      // A PDF in Chrome's viewer can't be read in place: open it in the reader page
+      if (!IS_READER_PAGE && document.contentType === 'application/pdf') {
+        chrome.runtime.sendMessage({ action: 'openReader', url: location.href }, () => void chrome.runtime.lastError);
+        break;
+      }
+      ensureWidget();
+      startArticleRead();
+      break;
+    case 'connectionStatus':
+      updateConnectionStatus(request.connected);
+      if (!request.connected && floatingWidget) {
+        showError('Lost connection to TTS server. Check if the server is still running.');
+      }
+      break;
+    case 'connectionFailed':
+      updateConnectionStatus(false);
+      if (request.maxAttemptsReached) {
+        showError('Failed to connect to TTS server. Start it with: python server_streaming.py');
+      }
+      break;
+  }
+});
 
-// Listen for theme changes
+// Clear stale text cache on SPA navigation (popstate / hash change)
+function onNavigationChange() {
+  selectedTextCache = null;
+  userDismissedText = null;
+  if (floatingWidget) {
+    stopAudio();
+    removeFloatingWidget();
+  }
+}
+window.addEventListener('popstate', onNavigationChange);
+window.addEventListener('hashchange', onNavigationChange);
+
+// React to preference changes from the popup or options page without a page reload
+chrome.storage.onChanged.addListener((changes) => {
+  if (changes.readerBuddyEnabled) {
+    extensionEnabled = changes.readerBuddyEnabled.newValue !== false;
+    if (!extensionEnabled && floatingWidget) {
+      stopAudio();
+      removeFloatingWidget();
+    }
+  }
+});
+
+// Reapply theme when OS dark-mode preference changes
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
   if (floatingWidget && userPreferences.theme === 'auto') {
     floatingWidget.setAttribute('data-theme', getTheme());
   }
 });
+
+// ---- Bootstrap ----
+
+loadPreferences();
+initializeHighlightingSystem();
+initializeAudioCache();

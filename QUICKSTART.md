@@ -1,72 +1,44 @@
-# Reader Buddy - Quick Start Guide
+# Reader Buddy: Quick Start
 
-Natural text-to-speech Chrome extension with advanced streaming audio and crossfading.
+## 1. Install the server (once)
 
-## 🚀 Quick Setup
-
-### For macOS:
 ```bash
-# Clone and setup
-git clone https://github.com/yourusername/reader-buddy.git
-cd reader-buddy/backend
-./setup_macos.sh
+cd backend
+./setup_macos.sh     # macOS
+./setup.sh           # Linux (install espeak-ng first)
+```
 
-# Start streaming server (recommended)
+## 2. Start the server (each session)
+
+```bash
+cd backend
 ./start_streaming.sh
 ```
 
-### For Linux:
-```bash
-# Clone and setup
-git clone https://github.com/yourusername/reader-buddy.git
-cd reader-buddy/backend
-./setup.sh
+Keep the terminal open. The first read downloads the voice model, so it's slower.
 
-# Start streaming server (recommended)
-./start_streaming.sh
-```
+Optional, for other languages: `./install_supertonic.sh` adds Supertonic 3 voices (restart the server afterwards).
 
-## 🎯 Load Extension
+## 3. Load the extension (once)
 
-1. Open Chrome → `chrome://extensions/`
-2. Enable "Developer mode" (top right)
-3. Click "Load unpacked" → Select `extension` folder
-4. Extension icon should appear in toolbar
+1. Go to `chrome://extensions`.
+2. Turn on **Developer mode**.
+3. **Load unpacked** → choose the `extension` folder.
 
-## 🎵 Features to Try
+## 4. Read something
 
-1. **Basic Reading**: Select text → Click floating widget
-2. **Crossfading Toggle**: In widget → Check/uncheck "Smooth Crossfading"
-3. **Speed Control**: Adjust slider → Notice loading state during change
-4. **Voice Selection**: Try different voices from dropdown
-5. **Keyboard Shortcuts**: Space (play/pause), arrows (speed), Escape (close)
-6. **Interactive Navigation**: Click any word during playback to jump
+Select some text on a page and press play in the widget that appears. You can also right-click the selection → **Read with Reader Buddy**, or press **Alt+Shift+R**.
 
-## 🔧 Server Options
+## Things to try
 
-- `./start_streaming.sh` - **Recommended**: Instant playback with crossfading
-- `./start_ws.sh` - Standard WebSocket version
-- `./start_server.sh` - HTTP version (legacy)
+- **Read this page** in the toolbar popup reads a whole article, or a PDF open in Chrome. **Open a file…** reads a PDF, Word document or text file from your computer.
 
-## 📱 Testing Crossfading
+- Change voice and speed in the widget. Speed changes carry on from the current sentence.
+- Space to play/pause, ↑/↓ for speed, Shift+←/→ to skip 5 seconds, Escape to close.
 
-1. Select a long paragraph of text
-2. Start playback with crossfading **enabled**
-3. Listen for seamless transitions between chunks
-4. Toggle crossfading **off** and restart
-5. Notice the difference in audio continuity
+## If something's off
 
-## 🐛 Troubleshooting
+- **Server won't start ("Address already in use")**: an old server is still running. `lsof -nP -iTCP:8001 -sTCP:LISTEN` shows its PID; `kill <PID>` stops it.
+- **No highlighting**: restart the server so it's the current version, then refresh the page.
 
-- **No audio**: First run downloads Kokoro model (~82MB)
-- **Connection failed**: Ensure server is running on localhost:8000
-- **No crossfading**: Check browser console for audio context errors
-- **Speed change issues**: Look for loading spinner during transitions
-
-## 📚 Advanced Features
-
-- Open `extension/test/crossfade-test-runner.html` for audio quality testing
-- Check `CROSSFADE_INTEGRATION_GUIDE.md` for technical details
-- See `CLAUDE.md` for development commands
-
-**Status**: Production-ready with advanced audio processing!
+More detail is in [README.md](README.md).

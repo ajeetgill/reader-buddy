@@ -1,15 +1,30 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
+  <title>Reader Buddy</title>
   <link rel="stylesheet" href="css/popup.css">
 </head>
 <body>
   <div class="container">
-    <h2>Reader Buddy</h2>
-    <div id="status">Ready</div>
-    <button id="read-selection">Read Selected Text</button>
-    <button id="stop-reading">Stop</button>
+    <div class="header">
+      <span class="title">Reader Buddy</span>
+      <label class="toggle" title="Enable / disable on all pages">
+        <input type="checkbox" id="enabled-toggle" checked>
+        <span class="toggle-track"></span>
+      </label>
+    </div>
+
+    <div id="status" class="status">Checking server…</div>
+
+    <div class="actions">
+      <button id="read-page">Read this page</button>
+      <button id="open-file">Open a file…</button>
+      <button id="read-selection">Read selected text</button>
+      <button id="stop-reading" class="btn-stop">Stop</button>
+    </div>
+
+    <a class="options-link" href="#" id="open-options">Settings</a>
   </div>
   <script src="js/popup.js"></script>
 </body>

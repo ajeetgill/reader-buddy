@@ -1,0 +1,14 @@
+const { JSDOM } = require('jsdom'); const fs = require('fs');
+const dom = new JSDOM(`<select id="m"></select><select id="v"></select>`, { runScripts: 'outside-only' });
+const w = dom.window; w.chrome = { runtime: { sendMessage: (m, cb) => cb(null) } };
+w.eval(fs.readFileSync(require('path').join(__dirname, '../../extension/js/voices.js'), 'utf8'));
+const V = w.ReaderBuddyVoices, m = w.document.getElementById('m'), v = w.document.getElementById('v'), ok = c => c ? 'OK  ' : 'FAIL';
+const all = [...V.FALLBACK, ...['F1','F2','M1'].map(id => ({ id: 'supertonic:' + id, name: id, engine: 'supertonic', engineName: 'Supertonic 3' }))];
+let eng = V.populateModels(m, all, V.engineOf('af_sky')); let chosen = V.populate(v, all, 'af_sky', eng);
+console.log(ok(m.options.length === 2 && eng === 'kokoro' && v.options.length === 11 && chosen === 'af_sky'), `Model list: ${[...m.options].map(o=>o.text).join(' / ')}; Kokoro selected → Voice list shows only its ${v.options.length} voices`);
+eng = V.populateModels(m, all, V.engineOf('supertonic:F2')); chosen = V.populate(v, all, 'supertonic:F2', eng);
+console.log(ok(eng === 'supertonic' && v.options.length === 3 && chosen === 'supertonic:F2'), `Supertonic selected → Voice list shows only its ${v.options.length} voices`);
+chosen = V.populate(v, all, 'af_sky', 'supertonic');
+console.log(ok(chosen === 'supertonic:F1'), 'switching model picks that model\'s voice:', chosen);
+eng = V.populateModels(m, V.FALLBACK, 'supertonic'); chosen = V.populate(v, V.FALLBACK, 'supertonic:F2', eng);
+console.log(ok(V.listEngines(V.FALLBACK).length === 1 && eng === 'kokoro' && chosen === 'af_bella'), 'only Kokoro installed: one model (Model row hidden), saved Supertonic voice → af_bella');

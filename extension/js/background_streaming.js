@@ -113,14 +113,39 @@ async function serverIsUp() {
   }
 }
 
+// The popup's on/off switch: while off, don't look for the server at all
+let extensionOn = true;
+chrome.storage.local.get(['readerBuddyEnabled']).then(({ readerBuddyEnabled }) => {
+  extensionOn = readerBuddyEnabled !== false;
+  if (!extensionOn) stopLookingForServer();
+}).catch(() => {});
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !changes.readerBuddyEnabled) return;
+  extensionOn = changes.readerBuddyEnabled.newValue !== false;
+  if (extensionOn) {
+    reconnectAttempts = 0;
+    currentReconnectDelay = WS_RECONNECT_CONFIG.initialDelay;
+    initializeWebSocket();
+  } else {
+    stopLookingForServer();
+  }
+});
+function stopLookingForServer() {
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+}
+
+// "Server not running" is announced once per outage, not after every round of retries
+let announcedServerDown = false;
+
 async function initializeWebSocket() {
+  if (!extensionOn) return;
   if (probing || (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING))) return;
   probing = true;
   const up = await serverIsUp();
   probing = false;
   if (!up) {
     console.log('Reader Buddy server is not running (start it with backend/start_streaming.sh); will check again');
-    scheduleReconnect();
+    if (extensionOn) scheduleReconnect();
     return;
   }
   if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) return;
@@ -132,6 +157,7 @@ async function initializeWebSocket() {
     socket.onopen = () => {
       console.log('WebSocket connected');
       isConnected = true;
+      announcedServerDown = false;
       try { socket.send(JSON.stringify({ type: 'get_voices' })); } catch {}
       
       // Reset reconnection state on successful connection
@@ -150,17 +176,18 @@ async function initializeWebSocket() {
     
     socket.onclose = () => {
       console.log('WebSocket disconnected');
+      const wasConnected = isConnected;
       isConnected = false;
       socket = null;
       
       // Clear any active streaming sessions
       streamingSessions.clear();
       
-      // Notify all tabs of disconnection
-      broadcast({ action: 'connectionStatus', connected: false });
+      // Notify all tabs of disconnection (only if we actually had a connection)
+      if (wasConnected) broadcast({ action: 'connectionStatus', connected: false });
       
       // Attempt to reconnect with exponential backoff
-      scheduleReconnect();
+      if (extensionOn) scheduleReconnect();
     };
     
     socket.onmessage = (event) => {
@@ -230,8 +257,11 @@ function scheduleReconnect() {
   if (WS_RECONNECT_CONFIG.maxAttempts > 0 && reconnectAttempts >= WS_RECONNECT_CONFIG.maxAttempts) {
     console.log(`Server not reachable after ${reconnectAttempts} attempts; checking again every 30 seconds`);
     
-    // Notify all tabs that reconnection has failed
-    broadcast({ action: 'connectionFailed', maxAttemptsReached: true });
+    // Tell the tabs once; they only show it if the player is open
+    if (!announcedServerDown) {
+      announcedServerDown = true;
+      broadcast({ action: 'connectionFailed', maxAttemptsReached: true });
+    }
     return;
   }
   
@@ -465,7 +495,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (!isConnected || !socket) {
       sendToTab(sender.tab.id, {
         action: 'showError',
-        message: 'Not connected to TTS server. Retrying...'
+        message: 'The Reader Buddy server isn\'t running. Start it with ./start_streaming.sh in the backend folder, then press play again.'
       });
       
       // Try to reconnect
@@ -557,7 +587,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     // Send ping to keep WebSocket alive
     if (isConnected && socket && socket.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify({ type: 'ping' }));
-    } else if (!reconnectTimer) {
+    } else if (extensionOn && !reconnectTimer) {
       // Server was off for a while: connect by itself once it's started
       reconnectAttempts = 0;
       currentReconnectDelay = WS_RECONNECT_CONFIG.initialDelay;

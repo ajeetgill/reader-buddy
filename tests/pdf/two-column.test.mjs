@@ -1,0 +1,18 @@
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+const PdfLayout = require(new URL('../../extension/js/pdf-layout.js', import.meta.url).pathname);
+const fs = await import('fs');
+const FIX = new URL('../fixtures/', import.meta.url).pathname;
+const ok = c => c ? 'OK  ' : 'FAIL';
+const doc = await pdfjs.getDocument({ data: new Uint8Array(fs.readFileSync(FIX + (process.env.PDF || 'arxiv.pdf'))), isEvalSupported: false }).promise;
+const page = await doc.getPage(1), vp = page.getViewport({ scale: 1 }), tc = await page.getTextContent();
+const [L] = PdfLayout.layoutDocument([{ items: tc.items, width: vp.width, height: vp.height }]);
+const text = L.blocks.filter(b => !b.skip).map(b => b.items.map(i => tc.items[i].str).join(' ')).join(' | ');
+const pos = s => text.indexOf(s);
+console.log(ok(!text.includes('arXiv:')), 'sideways arXiv stamp not read');
+console.log(ok(pos('Fine-Tuning') === 0 && pos('Ada') < pos('Abstract line 1 ') && (pos('https') < 0 || (pos('Ada') < pos('https') && pos('https') < pos('Abstract line 1 ')))), 'title, authors (, link), then the abstract');
+console.log(ok(pos('Abstract line 15') < pos('Intro line 1 ') && (pos('I. INTRODUCTION') < 0 || pos('Abstract line 15') < pos('I. INTRODUCTION')) && pos('Intro line 21') < pos('Prior work line 1 ')), 'whole left column (abstract, heading, intro) before the right column');
+console.log(ok(pos('Prior work line 39') > pos('Prior work line 1 ') && pos('Prior work line 39') === text.lastIndexOf('Prior work line 39')), 'right column read top to bottom, last');
+console.log(ok(L.twoColumns), 'two columns detected');
+if (process.argv[2]) console.log(text);

@@ -157,13 +157,11 @@ reader-buddy/
 │       ├── pdf-layout.js             # PDF reading order, headers/footers, split words, columns
 │       ├── read-timeline.js          # Progress bar (by words) and time display
 │       ├── voices.js                 # Voice list from the server (widget + options page)
-│       ├── simple-text-sync.js       # Estimated sentence highlighting (fallback)
 │       ├── audio-cache-manager.js    # IndexedDB + memory audio cache
 │       ├── visual-feedback.js        # Progress indicators
-│       ├── text-highlighter.js       # Older word-wrapping highlighter (not currently used)
 │       ├── popup.js / options.js
 │       └── icons/lucide-icons.js
-├── tests/                      # Crossfade test page and performance checks
+├── tests/                      # Regression tests: cd tests && npm install && npm test (see tests/README.md)
 └── docs/                       # Crossfading implementation notes
 ```
 

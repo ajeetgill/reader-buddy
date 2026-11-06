@@ -262,7 +262,6 @@ function setupWidgetEventListeners() {
     // Streaming audio: works even after the server has finished sending
     // (isStreamingMode is false then, but audio is still playing)
     if (!currentAudio) restartAtNewSpeed();
-    if (simpleTextSync?.getState().isActive) simpleTextSync.updateSpeed(currentSpeed);
     savePreferences();
   });
 
@@ -602,6 +601,7 @@ function updateConnectionStatus(connected) {
 
 // Show a transient error toast
 function showError(message) {
+  hideStatus();   // an error ends whatever "Generating speech..." was waiting for
   const errorDiv = document.createElement('div');
   errorDiv.className = 'reader-buddy-error';
   errorDiv.textContent = message;

@@ -181,8 +181,6 @@ function startProgressTracking() {
 
 function cleanupHighlighting() {
   if (wordSync) wordSync.cleanup();
-  if (textHighlighter) textHighlighter.cleanup();
-  if (simpleTextSync)  simpleTextSync.cleanup();
   if (currentPlayingContainer) {
     currentPlayingContainer.classList.remove('rb-text-interactive', 'rb-playing', 'rb-text-synced');
     currentPlayingContainer = null;
@@ -233,13 +231,11 @@ function pauseAudio() {
     if (isStreamingMode && streamingPlayer) {
       streamingPlayer.pause();
       setAudioState(AudioState.PAUSED);
-      if (simpleTextSync) simpleTextSync.pause();
       console.log('[Reader Buddy] Streaming audio paused');
     } else if (currentAudio) {
       currentAudio.pause();
       setAudioState(AudioState.PAUSED);
       clearInterval(progressInterval);
-      if (simpleTextSync) simpleTextSync.pause();
       console.log('[Reader Buddy] Audio paused');
     } else {
       console.error('[Reader Buddy] No audio to pause');
@@ -263,14 +259,12 @@ function resumeAudio() {
       streamingPlayer.resume();
       audioState = AudioState.PLAYING;
       updatePlayPauseButton();
-      if (simpleTextSync) simpleTextSync.resume();
       console.log('[Reader Buddy] Streaming audio resumed');
     } else if (currentAudio) {
       currentAudio.play()
         .then(() => {
           setAudioState(AudioState.PLAYING);
           startProgressTracking();
-          if (simpleTextSync) simpleTextSync.resume();
           console.log('[Reader Buddy] Audio resumed');
         })
         .catch(error => {
@@ -348,7 +342,6 @@ function stopAudioOnly() {
     clearInterval(progressInterval);
     updatePlayPauseButton();
     updateProgress();
-    if (simpleTextSync) simpleTextSync.pause();
   } catch (error) {
     console.error('[Reader Buddy] Error in stopAudioOnly:', error);
     audioState = AudioState.STOPPED;
@@ -390,10 +383,6 @@ function playAudio(audioUrl) {
   currentAudio.addEventListener('loadedmetadata', () => {
     audioDuration = currentAudio.duration;
     updateProgress();
-    if (simpleTextSync && isHighlightingEnabled && !simpleTextSync.getState().isActive) {
-      simpleTextSync.start(currentSpeed, userPreferences.initialPlaybackDelay);
-      if (currentPlayingContainer) currentPlayingContainer.classList.add('rb-playing');
-    }
   });
 
   currentAudio.addEventListener('play', () => {
@@ -401,14 +390,6 @@ function playAudio(audioUrl) {
     audioState = AudioState.PLAYING;
     updatePlayPauseButton();
     startProgressTracking();
-    if (simpleTextSync && isHighlightingEnabled) {
-      simpleTextSync.start(currentSpeed, userPreferences.initialPlaybackDelay);
-      if (currentPlayingContainer) currentPlayingContainer.classList.add('rb-playing');
-      if (visualFeedbackManager) {
-        visualFeedbackManager.showProgressBar();
-        visualFeedbackManager.addTextInteractionFeedback(currentPlayingContainer);
-      }
-    }
     setTimeout(hideStatus, 1000);
   });
 
@@ -459,14 +440,7 @@ async function playCachedAudio(cachedData) {
   isStreamingMode = true;
   setAudioState(AudioState.PLAYING);
 
-  if (!wordSyncCached && isHighlightingEnabled && currentChunkText && simpleTextSync) {
-    if (wordSync) wordSync.clear();
-    const success = initializeSimpleTextSync(currentChunkText);
-    if (success) {
-      simpleTextSync.start(currentSpeed, userPreferences.initialPlaybackDelay);
-      if (currentPlayingContainer) currentPlayingContainer.classList.add('rb-playing');
-    }
-  }
+  if (!wordSyncCached && wordSync) wordSync.clear();
 
   hideStatus();
   console.log('[Reader Buddy] Cached audio playback started');
@@ -548,7 +522,6 @@ async function _playText(text) {
     ? `Chunk ${chunkQueueIndex + 1} of ${chunkQueue.length}...`
     : 'Generating speech...';
   showStatus(status);
-  if (!usingWordSync()) initializeSimpleTextSync(text);
 
   try {
     chrome.runtime.sendMessage({
@@ -720,13 +693,7 @@ function handleStreamStart(data) {
     }
   }
 
-  if (usingWordSync()) {
-    wordSync.beginStream(streamingPlayer);
-  } else if (isHighlightingEnabled && currentChunkText && simpleTextSync) {
-    if (!simpleTextSync.getState().isActive) {
-      simpleTextSync.start(currentSpeed, userPreferences.initialPlaybackDelay);
-    }
-  }
+  if (usingWordSync()) wordSync.beginStream(streamingPlayer);
 
   if (data.effectiveSpeed && data.speed && data.effectiveSpeed < data.speed) {
     showStatus(`${data.engineName || 'This voice'} goes up to ${data.effectiveSpeed}× — playing at that speed`);

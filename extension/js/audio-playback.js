@@ -374,7 +374,7 @@ function playAudio(audioUrl) {
   currentAudio.volume = currentVolume;
 
   currentAudio.addEventListener('error', () => {
-    showError('Failed to play audio. Check that the TTS server is running at http://localhost:8000.');
+    showError('Failed to play audio.');
     hideStatus();
     audioState = AudioState.STOPPED;
     updatePlayPauseButton();

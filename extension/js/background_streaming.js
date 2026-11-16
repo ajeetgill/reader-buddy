@@ -152,8 +152,8 @@ function applyEngineLocation(value) {
 
 chrome.storage.local.get(['readerBuddyEnabled', 'engineLocation']).then(({ readerBuddyEnabled, engineLocation: saved }) => {
   extensionOn = readerBuddyEnabled !== false;
-  applyEngineLocation(saved);
-}).catch(() => {});
+  applyEngineLocation(saved);   // starts looking for the server, unless the setting says not to
+}).catch(() => applyEngineLocation('auto'));
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   if (changes.engineLocation) applyEngineLocation(changes.engineLocation.newValue);
@@ -455,6 +455,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       sendResponse({ ...result, backend: backend.id, ready: backend.isReady(), engineLocation });
     });
     return true; // Keep message channel open for async response
+  } else if (request.action === 'prepareEngine') {
+    // Options page: download / start the built-in voice now
+    browserBackend.prepare();
+  } else if (request.action === 'unloadEngine') {
+    // Options page: stop the built-in voice so its downloaded files can be removed
+    browserBackend.unload().then(() => sendResponse({ ok: true }));
+    return true;
   } else if (request.action === 'stopReading') {
     // Content script already stopped its audio; cancel server-side work.
     // (No stopAudio echo back to the tab — that would loop.)
@@ -463,10 +470,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
   }
 });
-
-// Look for the server on service worker start (applyEngineLocation does it
-// again once the saved settings are read; a second call is harmless)
-serverBackend.start();
 
 // Keep service worker alive
 chrome.alarms.create('keepAlive', { periodInMinutes: 0.5 });

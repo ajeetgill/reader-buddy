@@ -181,3 +181,19 @@ kbd {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
 }
+
+/* Voice engine section */
+.button-group { display: flex; gap: 8px; }
+.button-group button {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid #d1d5db;
+  background: #fff;
+  color: #374151;
+  cursor: pointer;
+}
+.button-group button:hover { background: #f3f4f6; }
+.button-group button:disabled { opacity: 0.5; cursor: default; }
+#engine-hint { margin: 0 0 8px; }

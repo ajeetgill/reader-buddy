@@ -44,6 +44,28 @@
     </section>
 
     <section>
+      <h2>Voice engine</h2>
+
+      <div class="row">
+        <label for="engine-location">Voice engine runs</label>
+        <select id="engine-location">
+          <option value="auto">Automatic</option>
+          <option value="browser">In the browser</option>
+          <option value="server">Local server</option>
+        </select>
+      </div>
+      <p class="hint" id="engine-hint"></p>
+
+      <div class="row">
+        <span id="engine-status">Built-in voice</span>
+        <span class="button-group">
+          <button type="button" id="engine-download">Download now</button>
+          <button type="button" id="engine-remove">Remove downloaded voice</button>
+        </span>
+      </div>
+    </section>
+
+    <section>
       <h2>Appearance</h2>
 
       <div class="row">

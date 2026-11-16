@@ -110,6 +110,14 @@ function createBrowserBackend(hooks) {
     // Start downloading / loading the model before the first read
     prepare() { return post({ type: 'prepare' }).catch(() => {}); },
 
+    // Close the engine and free the model (the next read starts it again)
+    async unload() {
+      try { if (await hasDocument()) await chrome.offscreen.closeDocument(); } catch {}
+      port = null;
+      engineStatus = { state: 'idle', loaded: 0, total: 0, error: null };
+      if (hooks.onEngineStatus) hooks.onEngineStatus(engineStatus);
+    },
+
     engineStatus() { return engineStatus; },
 
     async status() {

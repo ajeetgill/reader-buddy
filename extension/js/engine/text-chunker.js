@@ -24,6 +24,8 @@ const ABBREVIATIONS = new Set([
   'sec', 'ch', 'pp', 'p', 'pg', 'ed', 'eds', 'al', 'cf', 'ca', 'e.g', 'i.e', 'a.m', 'p.m', 'u.s', 'u.k', 'ph.d',
   'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec'
 ]);
+// These are only abbreviations in front of a number ("No. 5", "p. 12"); otherwise "No." is a sentence
+const BEFORE_NUMBER = new Set(['no', 'nos', 'p', 'pp', 'pg', 'fig', 'figs', 'eq', 'eqs', 'sec', 'ch', 'vol', 'vols']);
 // After these a capital letter usually does start a new sentence ("...at 5 p.m. The...")
 const MAY_END_SENTENCE = new Set(['etc', 'a.m', 'p.m', 'u.s', 'u.k', 'inc', 'ltd', 'co', 'corp', 'al', 'jr', 'sr', 'ph.d']);
 
@@ -32,6 +34,7 @@ function endsWithAbbreviation(sentence, next) {
   if (!m) return false;
   const word = m[1].toLowerCase();
   const nextStartsLower = /^[\p{Ll}\d]/u.test(next);
+  if (BEFORE_NUMBER.has(word)) return /^\d/.test(next);
   if (/^\p{L}$/u.test(m[1]) && m[1] === m[1].toUpperCase()) return true;      // an initial: "J. Smith"
   if (!ABBREVIATIONS.has(word)) return nextStartsLower && word.includes('.');   // "x.y. then lowercase"
   return MAY_END_SENTENCE.has(word) ? nextStartsLower : true;

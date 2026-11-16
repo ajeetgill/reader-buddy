@@ -38,23 +38,38 @@ document.addEventListener('DOMContentLoaded', async () => {
   const { readerBuddyEnabled } = await chrome.storage.local.get(['readerBuddyEnabled']);
   enableToggle.checked = readerBuddyEnabled !== false;
 
-  try {
-    const response = await chrome.runtime.sendMessage({ action: 'checkBackend' });
-    if (response?.status === 'ok') {
-      statusDiv.textContent = 'Server connected';
-      statusDiv.className = 'status ok';
-    } else {
-      statusDiv.textContent = 'Server not running';
-      statusDiv.className = 'status error';
-      readButton.disabled = true;
-      pageButton.disabled = true;
+  // What the voice backend says about itself, as [text, usable]
+  function describe(response) {
+    if (!response) return ['Voice not available', false];
+    if (response.backend === 'browser') {
+      const engine = response.engine || {};
+      switch (engine.state) {
+        case 'ready':       return ['Built-in voice ready', true];
+        case 'downloading': return [`Downloading the voice… ${engine.total ? Math.floor(100 * engine.loaded / engine.total) + '%' : ''}`.trim(), true];
+        case 'starting':    return ['Starting the voice…', true];
+        case 'unsupported': return ['This browser can\'t run the built-in voice', false];
+        case 'failed':      return ['The built-in voice couldn\'t start', true];   // pressing play tries again
+        default:            return ['Built-in voice (starts on your first read)', true];
+      }
     }
-  } catch {
-    statusDiv.textContent = 'Server not running';
-    statusDiv.className = 'status error';
-    readButton.disabled = true;
-    pageButton.disabled = true;
+    return response.status === 'ok' ? ['Local server connected', true] : ['Local server not running', false];
   }
+
+  let statusTimer = null;
+  async function refreshStatus() {
+    let response = null;
+    try { response = await chrome.runtime.sendMessage({ action: 'checkBackend' }); } catch {}
+    const [text, usable] = describe(response);
+    statusDiv.textContent = text;
+    statusDiv.className = `status ${usable ? 'ok' : 'error'}`;
+    readButton.disabled = !usable;
+    pageButton.disabled = !usable;
+    // Keep the download / start-up progress current while the popup is open
+    const busy = response && response.engine && ['downloading', 'starting'].includes(response.engine.state);
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(refreshStatus, busy ? 700 : 4000);
+  }
+  await refreshStatus();
 
   pageButton.addEventListener('click', async () => {
     try {

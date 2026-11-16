@@ -345,9 +345,21 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     // Server notices only matter while the player is open, and never when the
     // extension is turned off
     case 'connectionStatus':
-      updateConnectionStatus(request.connected);
+      updateConnectionStatus(request.connected, request.backend);
       if (!request.connected && extensionEnabled && floatingWidget) {
         showError('Lost connection to the Reader Buddy server. Check that it\'s still running.');
+      }
+      break;
+    // The built-in voice is downloading or starting: say so while a read is waiting for it
+    case 'engineStatus':
+      if (!extensionEnabled || !floatingWidget || audioState !== AudioState.LOADING) break;
+      if (request.state === 'downloading') {
+        const pct = request.total ? ` ${Math.floor(100 * request.loaded / request.total)}%` : '';
+        showStatus(`Downloading the voice (first time only)${pct}`);
+      } else if (request.state === 'starting') {
+        showStatus('Starting the voice...');
+      } else if (request.state === 'ready') {
+        showStatus('Generating speech...');
       }
       break;
     case 'connectionFailed':

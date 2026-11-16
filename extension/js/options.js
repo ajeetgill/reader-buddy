@@ -123,4 +123,75 @@ document.addEventListener('DOMContentLoaded', async () => {
   delayEl.addEventListener('change', () => {
     savePrefs({ initialPlaybackDelay: parseInt(delayEl.value) });
   });
+
+  // ---- Voice engine: where it runs, and the built-in voice's downloaded files ----
+  const locationEl = document.getElementById('engine-location');
+  const hintEl     = document.getElementById('engine-hint');
+  const statusEl   = document.getElementById('engine-status');
+  const downloadEl = document.getElementById('engine-download');
+  const removeEl   = document.getElementById('engine-remove');
+  const HINTS = {
+    auto: 'Uses the Reader Buddy local server when it is running, and the built-in voice otherwise.',
+    browser: 'Always uses the built-in voice. Nothing to install; the voice (about 330 MB) is downloaded once.',
+    server: 'Always uses the Reader Buddy local server, which you install and start yourself. See the README.'
+  };
+  const { engineLocation } = await chrome.storage.local.get(['engineLocation']);
+  locationEl.value = HINTS[engineLocation] ? engineLocation : 'auto';
+  hintEl.textContent = HINTS[locationEl.value];
+  locationEl.addEventListener('change', async () => {
+    hintEl.textContent = HINTS[locationEl.value];
+    await chrome.storage.local.set({ engineLocation: locationEl.value });
+    showSaved();
+    refreshEngine();
+  });
+
+  // The built-in voice's files live in this extension's own cache storage
+  const ENGINE_CACHES = ['transformers-cache', 'kokoro-voices'];
+  async function downloadedMB() {
+    try {
+      const names = (await caches.keys()).filter(n => ENGINE_CACHES.includes(n));
+      if (!names.length) return 0;
+      const { usage } = await navigator.storage.estimate();
+      return Math.round((usage || 0) / 1e6);
+    } catch { return 0; }
+  }
+
+  let engineTimer = null;
+  async function refreshEngine() {
+    let engine = { state: 'idle' };
+    try {
+      const r = await chrome.runtime.sendMessage({ action: 'checkBackend' });
+      if (r && r.engine) engine = r.engine;
+    } catch {}
+    const mb = await downloadedMB();
+    const have = mb > 50;
+    const size = have ? ` (${mb} MB on this computer)` : '';
+    const text = {
+      downloading: `Built-in voice: downloading ${engine.total ? Math.floor(100 * engine.loaded / engine.total) + '%' : ''}`,
+      starting: 'Built-in voice: starting…',
+      ready: `Built-in voice: ready${size}`,
+      unsupported: 'Built-in voice: this browser can\'t run it (it needs WebGPU)',
+      failed: `Built-in voice: couldn't start (${engine.error || 'unknown error'})`
+    }[engine.state] || (have ? `Built-in voice: downloaded${size}` : 'Built-in voice: not downloaded yet (about 330 MB)');
+    statusEl.textContent = text;
+    const busy = engine.state === 'downloading' || engine.state === 'starting';
+    downloadEl.style.display = !have && !busy && engine.state !== 'unsupported' ? '' : 'none';
+    removeEl.style.display = have && !busy ? '' : 'none';
+    clearTimeout(engineTimer);
+    engineTimer = setTimeout(refreshEngine, busy ? 700 : 5000);
+  }
+  downloadEl.addEventListener('click', async () => {
+    downloadEl.style.display = 'none';
+    statusEl.textContent = 'Built-in voice: starting…';
+    try { await chrome.runtime.sendMessage({ action: 'prepareEngine' }); } catch {}
+    setTimeout(refreshEngine, 500);
+  });
+  removeEl.addEventListener('click', async () => {
+    removeEl.disabled = true;
+    try { await chrome.runtime.sendMessage({ action: 'unloadEngine' }); } catch {}
+    try { await Promise.all(ENGINE_CACHES.map(n => caches.delete(n))); } catch {}
+    removeEl.disabled = false;
+    refreshEngine();
+  });
+  refreshEngine();
 });

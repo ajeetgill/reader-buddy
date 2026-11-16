@@ -3,7 +3,7 @@
 
 // Voice backends: each turns a read request into stream_start / audio_chunk /
 // stream_end messages. See js/backends/.
-if (typeof importScripts === 'function') importScripts('backends/server-backend.js');
+if (typeof importScripts === 'function') importScripts('backends/server-backend.js', 'backends/browser-backend.js');
 
 let pendingRequests = new Map(); // Track pending TTS requests
 let streamingSessions = new Map(); // Track active streaming sessions
@@ -85,37 +85,81 @@ function readPageInTab(tab) {
 // The popup's on/off switch: while off, don't look for the server at all
 let extensionOn = true;
 
+// Where the voice runs (Options → "Voice engine runs"):
+//   'auto'     the local server when it is running, otherwise the built-in voice
+//   'browser'  always the built-in voice; never look for the server
+//   'server'   always the local server
+let engineLocation = 'auto';
+const ENGINE_LOCATIONS = ['auto', 'browser', 'server'];
+
 const serverBackend = createServerBackend({
-  isEnabled: () => extensionOn,
+  isEnabled: () => extensionOn && engineLocation !== 'browser',
   onEvent: handleBackendEvent,
   onConnection(connected, wasConnected) {
     if (connected) {
-      broadcast({ action: 'connectionStatus', connected: true });
+      broadcast({ action: 'connectionStatus', connected: true, backend: 'server' });
       return;
     }
-    // Clear any active streaming sessions
-    streamingSessions.clear();
-    // Notify all tabs of disconnection (only if we actually had a connection)
-    if (wasConnected) broadcast({ action: 'connectionStatus', connected: false });
+    // Reads the server was in the middle of are over
+    const interrupted = new Set();
+    for (const [requestId, session] of streamingSessions) {
+      if (session.backend === serverBackend) { interrupted.add(session.tabId); streamingSessions.delete(requestId); }
+    }
+    for (const [requestId, req] of pendingRequests) {
+      if (req.backend === serverBackend) { interrupted.add(req.tabId); pendingRequests.delete(requestId); }
+    }
+    if (!wasConnected) return;
+    if (engineLocation === 'server') {
+      // Notify all tabs of disconnection
+      broadcast({ action: 'connectionStatus', connected: false, backend: 'server' });
+      return;
+    }
+    // Automatic: the built-in voice takes over from the next read
+    broadcast({ action: 'connectionStatus', connected: browserBackend.isReady(), backend: 'browser' });
+    for (const tabId of interrupted) {
+      Promise.resolve(sendToTab(tabId, {
+        action: 'showError',
+        message: 'The local server stopped. Press play again to carry on with the built-in voice.'
+      })).catch(() => {});
+    }
   },
   onUnreachable() {
-    broadcast({ action: 'connectionFailed', maxAttemptsReached: true });
+    // Only worth saying when the server is the only way to read
+    if (engineLocation === 'server') broadcast({ action: 'connectionFailed', maxAttemptsReached: true });
+  }
+});
+
+const browserBackend = createBrowserBackend({
+  onEvent: handleBackendEvent,
+  onEngineStatus(status) {
+    // Download / start-up progress, for the widget and popup
+    broadcast({ action: 'engineStatus', ...status });
   }
 });
 
 // The backend that handles new reads
 function activeBackend() {
-  return serverBackend;
+  if (engineLocation === 'server') return serverBackend;
+  if (engineLocation === 'browser') return browserBackend;
+  return serverBackend.isReady() ? serverBackend : browserBackend;
 }
 
-chrome.storage.local.get(['readerBuddyEnabled']).then(({ readerBuddyEnabled }) => {
+function applyEngineLocation(value) {
+  engineLocation = ENGINE_LOCATIONS.includes(value) ? value : 'auto';
+  if (!extensionOn || engineLocation === 'browser') serverBackend.stop();
+  else serverBackend.restart();
+}
+
+chrome.storage.local.get(['readerBuddyEnabled', 'engineLocation']).then(({ readerBuddyEnabled, engineLocation: saved }) => {
   extensionOn = readerBuddyEnabled !== false;
-  if (!extensionOn) serverBackend.stop();
+  applyEngineLocation(saved);
 }).catch(() => {});
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== 'local' || !changes.readerBuddyEnabled) return;
+  if (area !== 'local') return;
+  if (changes.engineLocation) applyEngineLocation(changes.engineLocation.newValue);
+  if (!changes.readerBuddyEnabled) return;
   extensionOn = changes.readerBuddyEnabled.newValue !== false;
-  if (extensionOn) serverBackend.restart();
+  if (extensionOn && engineLocation !== 'browser') serverBackend.restart();
   else serverBackend.stop();
 });
 
@@ -346,10 +390,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return;
   } else if (request.action === 'readText') {
     const backend = activeBackend();
+    // Automatic and the server isn't connected: look for it, so the next read can use it
+    if (engineLocation === 'auto' && backend !== serverBackend) serverBackend.start();
     if (!backend.isReady()) {
       sendToTab(sender.tab.id, {
         action: 'showError',
-        message: 'The Reader Buddy server isn\'t running. Start it with ./start_streaming.sh in the backend folder, then press play again.'
+        message: backend === serverBackend
+          ? 'The Reader Buddy server isn\'t running. Start it with ./start_streaming.sh in the backend folder, then press play again.'
+          : 'This browser can\'t run the built-in voice (it needs WebGPU). You can use the Reader Buddy local server instead.'
       });
       
       // Try to reconnect
@@ -373,8 +421,17 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     // Check if client wants streaming (default to true for better performance)
     const useStreaming = request.streaming !== false;
     
+    const failed = (error) => {
+      console.error('Failed to send TTS request:', error);
+      handleErrorResponse({
+        requestId: requestId,
+        error: backend === serverBackend ? 'Failed to send request to server' : 'The built-in voice could not be started. Reload the extension and try again.'
+      });
+    };
     try {
-      backend.tts({
+      // The server backend sends (or throws) right away; the built-in voice
+      // answers with a promise, because it may have to open its engine first
+      const sent = backend.tts({
         text: request.text,
         voice: request.voice || 'af_bella',
         speed: request.speed || 1.0,
@@ -382,13 +439,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         requestId: requestId,
         streaming: useStreaming
       });
+      if (sent && typeof sent.then === 'function') sent.catch(failed);
       console.log(`TTS request sent to ${backend.id} (${useStreaming ? 'streaming' : 'non-streaming'}):`, requestId);
     } catch (error) {
-      console.error('Failed to send TTS request:', error);
-      handleErrorResponse({
-        requestId: requestId,
-        error: 'Failed to send request to server'
-      });
+      failed(error);
     }
   } else if (request.action === 'getVoices') {
     // The backend's voice list (null if it can't say within a few seconds)
@@ -398,7 +452,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     // Is the voice backend ready? (popup and widget)
     const backend = activeBackend();
     backend.status().then(result => {
-      sendResponse({ ...result, backend: backend.id, ready: backend.isReady() });
+      sendResponse({ ...result, backend: backend.id, ready: backend.isReady(), engineLocation });
     });
     return true; // Keep message channel open for async response
   } else if (request.action === 'stopReading') {
@@ -410,13 +464,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
 });
 
-// Look for the server on service worker start
+// Look for the server on service worker start (applyEngineLocation does it
+// again once the saved settings are read; a second call is harmless)
 serverBackend.start();
 
 // Keep service worker alive
 chrome.alarms.create('keepAlive', { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === 'keepAlive') serverBackend.keepAlive();
+  if (alarm.name === 'keepAlive' && engineLocation !== 'browser') serverBackend.keepAlive();
 });
 
 // Handle extension install/update
@@ -478,6 +533,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 
 // Export for debugging
 self.getConnectionStatus = () => ({
+  engineLocation,
   backend: activeBackend().id,
   connected: activeBackend().isReady(),
   pendingRequests: pendingRequests.size,

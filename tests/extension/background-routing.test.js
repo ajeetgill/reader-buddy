@@ -7,7 +7,7 @@ const log = { tabs: [], runtime: [], updated: [], created: [] };
 let onMessage, onCommand, onMenu, onUpdated, onRemoved, socket;
 const ev = (set) => ({ addListener: set });
 const chrome = {
-  runtime: { getURL: p => 'chrome-extension://abc/' + p, onMessage: ev(f => onMessage = f), onInstalled: ev(() => {}),
+  runtime: { getURL: p => 'chrome-extension://abc/' + p, onMessage: ev(f => onMessage = f), onInstalled: ev(() => {}), onConnect: ev(() => {}),
     sendMessage: (m) => { log.runtime.push(m); return Promise.resolve(); }, lastError: null },
   tabs: { sendMessage: (id, m) => { log.tabs.push([id, m]); return Promise.resolve(); },
     query: (q, cb) => cb([{ id: 1, url: 'https://news.example/a' }, { id: 2, url: READER }]),

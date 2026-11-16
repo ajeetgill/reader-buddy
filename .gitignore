@@ -54,3 +54,5 @@ Start Reader Buddy.command
 tests/node_modules/
 
 NEXT_STEPS.md
+# Packaged extension
+reader-buddy-*.zip

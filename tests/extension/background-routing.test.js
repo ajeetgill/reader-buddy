@@ -1,4 +1,4 @@
-// Real background_streaming.js with a mocked chrome + WebSocket
+// Real background_streaming.js (and its server backend) with a mocked chrome + WebSocket
 const fs = require('fs'); const vm = require('vm');
 const EXT = require('path').join(__dirname, '../../extension/js/') + '';
 const READER = 'chrome-extension://abc/reader.html';
@@ -26,6 +26,7 @@ class WS { constructor() { socket = this; this.readyState = 1; this.sent = []; s
 WS.OPEN = 1;
 const ctx = { chrome, WebSocket: WS, console: { log() {}, error() {}, warn() {} }, setTimeout, clearTimeout, setInterval, clearInterval, fetch: () => { fetchCalls++; return Promise.resolve({ ok: !globalThis.serverDown }); }, AbortController, self: {} };
 vm.createContext(ctx);
+ctx.importScripts = (...files) => files.forEach(f => vm.runInContext(fs.readFileSync(EXT + f, 'utf8'), ctx, { filename: f }));
 vm.runInContext(fs.readFileSync(EXT + 'background_streaming.js', 'utf8'), ctx);
 const ok = c => c ? 'OK  ' : 'FAIL';
 const tick = () => new Promise(r => setTimeout(r, 5));

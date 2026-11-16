@@ -157,7 +157,9 @@ reader-buddy/
 │   ├── css/                    # content.css (widget + highlight), popup.css, options.css, reader.css
 │   ├── lib/                    # PDF.js (Apache-2.0) and mammoth (BSD-2) for reading files
 │   └── js/
-│       ├── background_streaming.js   # Service worker: WebSocket to the server, routing, cancel
+│       ├── background_streaming.js   # Service worker: routes reads to a voice backend, and audio back to tabs
+│       ├── backends/
+│       │   └── server-backend.js     # The local Python server as a backend (WebSocket, reconnect)
 │       ├── content.js                # Page state, selection, events
 │       ├── widget-ui.js              # Floating control widget
 │       ├── audio-playback.js         # Playback state machine, chunking, speed changes

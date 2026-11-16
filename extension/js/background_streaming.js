@@ -1,23 +1,12 @@
 // Background service worker for Reader Buddy with streaming support
-// Handles communication between content scripts, popup, and backend server
+// Handles communication between content scripts, popup, and the voice backend
 
-const BACKEND_URL = 'http://localhost:8000';
-const WS_URL = 'ws://localhost:8001';
+// Voice backends: each turns a read request into stream_start / audio_chunk /
+// stream_end messages. See js/backends/.
+if (typeof importScripts === 'function') importScripts('backends/server-backend.js');
 
-// WebSocket reconnection configuration
-const WS_RECONNECT_CONFIG = {
-  initialDelay: 1000,      // Start with 1 second
-  maxDelay: 30000,         // Max 30 seconds
-  multiplier: 1.5,         // Exponential backoff multiplier
-  maxAttempts: 10,         // Max reconnection attempts (0 = infinite)
-  jitter: 0.3              // 30% jitter to prevent thundering herd
-};
-
-let socket = null;
-let isConnected = false;
 let pendingRequests = new Map(); // Track pending TTS requests
 let streamingSessions = new Map(); // Track active streaming sessions
-let reconnectTimer = null;
 
 // ---- Reader page (reader.html: PDF / Word files) ----
 // Extension pages don't run content scripts, so the reader page gets its
@@ -92,211 +81,74 @@ function readPageInTab(tab) {
     if (looksLikePdf(tab.url)) openReader(tab.id, tab.url);
   });
 }
-let reconnectAttempts = 0;
-let currentReconnectDelay = WS_RECONNECT_CONFIG.initialDelay;
-
-// Initialize WebSocket connection
-// Is the server running? Asked over HTTP first because a failed fetch is silent,
-// while a refused WebSocket always lands in chrome://extensions → Errors.
-const HEALTH_URL = 'http://localhost:8000/health';
-let probing = false;
-async function serverIsUp() {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 2000);
-  try {
-    const res = await fetch(HEALTH_URL, { cache: 'no-store', signal: ctrl.signal });
-    return res.ok;
-  } catch (e) {
-    return false;
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 // The popup's on/off switch: while off, don't look for the server at all
 let extensionOn = true;
+
+const serverBackend = createServerBackend({
+  isEnabled: () => extensionOn,
+  onEvent: handleBackendEvent,
+  onConnection(connected, wasConnected) {
+    if (connected) {
+      broadcast({ action: 'connectionStatus', connected: true });
+      return;
+    }
+    // Clear any active streaming sessions
+    streamingSessions.clear();
+    // Notify all tabs of disconnection (only if we actually had a connection)
+    if (wasConnected) broadcast({ action: 'connectionStatus', connected: false });
+  },
+  onUnreachable() {
+    broadcast({ action: 'connectionFailed', maxAttemptsReached: true });
+  }
+});
+
+// The backend that handles new reads
+function activeBackend() {
+  return serverBackend;
+}
+
 chrome.storage.local.get(['readerBuddyEnabled']).then(({ readerBuddyEnabled }) => {
   extensionOn = readerBuddyEnabled !== false;
-  if (!extensionOn) stopLookingForServer();
+  if (!extensionOn) serverBackend.stop();
 }).catch(() => {});
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || !changes.readerBuddyEnabled) return;
   extensionOn = changes.readerBuddyEnabled.newValue !== false;
-  if (extensionOn) {
-    reconnectAttempts = 0;
-    currentReconnectDelay = WS_RECONNECT_CONFIG.initialDelay;
-    initializeWebSocket();
-  } else {
-    stopLookingForServer();
-  }
+  if (extensionOn) serverBackend.restart();
+  else serverBackend.stop();
 });
-function stopLookingForServer() {
-  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
-}
 
-// "Server not running" is announced once per outage, not after every round of retries
-let announcedServerDown = false;
+// A stream message from a backend (the same shapes whichever backend sent it)
+function handleBackendEvent(data) {
+  switch (data.type) {
+    case 'stream_start':
+      handleStreamStart(data);
+      break;
 
-async function initializeWebSocket() {
-  if (!extensionOn) return;
-  if (probing || (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING))) return;
-  probing = true;
-  const up = await serverIsUp();
-  probing = false;
-  if (!up) {
-    console.log('Reader Buddy server is not running (start it with backend/start_streaming.sh); will check again');
-    if (extensionOn) scheduleReconnect();
-    return;
-  }
-  if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) return;
-  console.log('Initializing WebSocket connection...');
-  
-  try {
-    socket = new WebSocket(WS_URL);
-    
-    socket.onopen = () => {
-      console.log('WebSocket connected');
-      isConnected = true;
-      announcedServerDown = false;
-      try { socket.send(JSON.stringify({ type: 'get_voices' })); } catch {}
-      
-      // Reset reconnection state on successful connection
-      reconnectAttempts = 0;
-      currentReconnectDelay = WS_RECONNECT_CONFIG.initialDelay;
-      
-      // Clear reconnect timer
-      if (reconnectTimer) {
-        clearTimeout(reconnectTimer);
-        reconnectTimer = null;
-      }
-      
-      // Notify all tabs of connection status
-      broadcast({ action: 'connectionStatus', connected: true });
-    };
-    
-    socket.onclose = () => {
-      console.log('WebSocket disconnected');
-      const wasConnected = isConnected;
-      isConnected = false;
-      socket = null;
-      
-      // Clear any active streaming sessions
-      streamingSessions.clear();
-      
-      // Notify all tabs of disconnection (only if we actually had a connection)
-      if (wasConnected) broadcast({ action: 'connectionStatus', connected: false });
-      
-      // Attempt to reconnect with exponential backoff
-      if (extensionOn) scheduleReconnect();
-    };
-    
-    socket.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        console.log('WebSocket message received:', data.type);
-        
-        switch (data.type) {
-          case 'connected':
-            serverHasWordTimings = Array.isArray(data.features) && data.features.includes('word-timings');
-            console.log('Server confirmed connection', data.features,
-              serverHasWordTimings ? '' : '— OLD SERVER: restart it to get word highlighting and cancel');
-            break;
-            
-          case 'stream_start':
-            handleStreamStart(data);
-            break;
-            
-          case 'audio_chunk':
-            handleAudioChunk(data);
-            break;
-            
-          case 'stream_end':
-            handleStreamEnd(data);
-            break;
-            
-          case 'audio':
-            handleAudioResponse(data);
-            break;
-            
-          case 'error':
-            handleErrorResponse(data);
-            break;
+    case 'audio_chunk':
+      handleAudioChunk(data);
+      break;
 
-          case 'stream_cancelled':
-            // Server stopped synthesis after a cancel; session already dropped
-            streamingSessions.delete(data.requestId);
-            pendingRequests.delete(data.requestId);
-            break;
-            
-          case 'voices':
-            availableVoices = Array.isArray(data.voices) ? data.voices : null;
-            voiceWaiters.splice(0).forEach(fn => fn(availableVoices));
-            console.log('Voices from server:', availableVoices ? availableVoices.length : 0);
-            break;
-        }
-      } catch (error) {
-        console.error('Error parsing WebSocket message:', error);
-      }
-    };
-    
-    socket.onerror = (error) => {
-      console.log('WebSocket error (the server may have stopped)');
-    };
-    
-  } catch (error) {
-    console.error('Failed to create WebSocket:', error);
-    
-    // Retry connection with exponential backoff
-    scheduleReconnect();
+    case 'stream_end':
+      handleStreamEnd(data);
+      break;
+
+    case 'audio':
+      handleAudioResponse(data);
+      break;
+
+    case 'error':
+      handleErrorResponse(data);
+      break;
+
+    case 'stream_cancelled':
+      // Backend stopped synthesis after a cancel; session already dropped
+      streamingSessions.delete(data.requestId);
+      pendingRequests.delete(data.requestId);
+      break;
   }
 }
-
-// Schedule WebSocket reconnection with exponential backoff
-function scheduleReconnect() {
-  // Check if we've exceeded max attempts
-  if (WS_RECONNECT_CONFIG.maxAttempts > 0 && reconnectAttempts >= WS_RECONNECT_CONFIG.maxAttempts) {
-    console.log(`Server not reachable after ${reconnectAttempts} attempts; checking again every 30 seconds`);
-    
-    // Tell the tabs once; they only show it if the player is open
-    if (!announcedServerDown) {
-      announcedServerDown = true;
-      broadcast({ action: 'connectionFailed', maxAttemptsReached: true });
-    }
-    return;
-  }
-  
-  // Clear any existing timer
-  if (reconnectTimer) {
-    clearTimeout(reconnectTimer);
-  }
-  
-  // Calculate delay with jitter
-  const jitter = currentReconnectDelay * WS_RECONNECT_CONFIG.jitter;
-  const jitterValue = (Math.random() * 2 - 1) * jitter; // Random between -jitter and +jitter
-  const delayWithJitter = Math.round(currentReconnectDelay + jitterValue);
-  
-  console.log(`Scheduling WebSocket reconnection attempt ${reconnectAttempts + 1} in ${delayWithJitter}ms`);
-  
-  reconnectTimer = setTimeout(() => {
-    reconnectTimer = null;
-    reconnectAttempts++;
-    
-    // Update delay for next attempt (exponential backoff)
-    currentReconnectDelay = Math.min(
-      currentReconnectDelay * WS_RECONNECT_CONFIG.multiplier,
-      WS_RECONNECT_CONFIG.maxDelay
-    );
-    
-    initializeWebSocket();
-  }, delayWithJitter);
-}
-
-// Set from the server's 'connected' message
-let serverHasWordTimings = false;
-
-// Voice list from the server (all installed engines); see js/voices.js
-let availableVoices = null;
-const voiceWaiters = [];
 
 // Handle stream start message
 function handleStreamStart(data) {
@@ -311,6 +163,7 @@ function handleStreamStart(data) {
   // Create streaming session
   const session = {
     tabId: request.tabId,
+    backend: request.backend,
     requestId: requestId,
     sampleRate: sampleRate,
     format: format,
@@ -455,27 +308,27 @@ function handleErrorResponse(data) {
   streamingSessions.delete(data.requestId);
 }
 
-// Drop a tab's in-flight requests locally and ask the server to stop
+// Drop a tab's in-flight requests locally and ask the backend to stop
 // synthesizing them, so it doesn't keep burning CPU on audio nobody hears.
 function cancelTabRequests(tabId) {
-  const ids = [];
+  const byBackend = new Map(); // backend -> request ids it is working on
+  const note = (requestId, backend) => {
+    const b = backend || activeBackend();
+    if (!byBackend.has(b)) byBackend.set(b, []);
+    if (!byBackend.get(b).includes(requestId)) byBackend.get(b).push(requestId);
+  };
   for (const [requestId, req] of pendingRequests) {
-    if (req.tabId === tabId) ids.push(requestId);
+    if (req.tabId === tabId) note(requestId, req.backend);
   }
   for (const [requestId, session] of streamingSessions) {
-    if (session.tabId === tabId && !ids.includes(requestId)) ids.push(requestId);
+    if (session.tabId === tabId) note(requestId, session.backend);
   }
-  ids.forEach(id => {
-    pendingRequests.delete(id);
-    streamingSessions.delete(id);
-  });
-  if (ids.length && isConnected && socket && socket.readyState === WebSocket.OPEN) {
-    try {
-      socket.send(JSON.stringify({ type: 'cancel', requestIds: ids }));
-      console.log('Sent cancel for', ids);
-    } catch (error) {
-      console.error('Failed to send cancel:', error);
-    }
+  for (const [backend, ids] of byBackend) {
+    ids.forEach(id => {
+      pendingRequests.delete(id);
+      streamingSessions.delete(id);
+    });
+    backend.cancel(ids);
   }
 }
 
@@ -492,14 +345,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.url) openReader(tabId, request.url);
     return;
   } else if (request.action === 'readText') {
-    if (!isConnected || !socket) {
+    const backend = activeBackend();
+    if (!backend.isReady()) {
       sendToTab(sender.tab.id, {
         action: 'showError',
         message: 'The Reader Buddy server isn\'t running. Start it with ./start_streaming.sh in the backend folder, then press play again.'
       });
       
       // Try to reconnect
-      initializeWebSocket();
+      backend.start();
       return;
     }
     
@@ -512,26 +366,23 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     // Store request info
     pendingRequests.set(requestId, {
       tabId: sender.tab.id,
+      backend: backend,
       timestamp: Date.now()
     });
     
     // Check if client wants streaming (default to true for better performance)
     const useStreaming = request.streaming !== false;
     
-    // Send TTS request via WebSocket
-    const message = {
-      type: 'tts',
-      text: request.text,
-      voice: request.voice || 'af_bella',
-      speed: request.speed || 1.0,
-      lang: request.lang || undefined,
-      requestId: requestId,
-      streaming: useStreaming
-    };
-    
     try {
-      socket.send(JSON.stringify(message));
-      console.log(`TTS request sent (${useStreaming ? 'streaming' : 'non-streaming'}):`, requestId);
+      backend.tts({
+        text: request.text,
+        voice: request.voice || 'af_bella',
+        speed: request.speed || 1.0,
+        lang: request.lang || undefined,
+        requestId: requestId,
+        streaming: useStreaming
+      });
+      console.log(`TTS request sent to ${backend.id} (${useStreaming ? 'streaming' : 'non-streaming'}):`, requestId);
     } catch (error) {
       console.error('Failed to send TTS request:', error);
       handleErrorResponse({
@@ -540,33 +391,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       });
     }
   } else if (request.action === 'getVoices') {
-    if (availableVoices) {
-      sendResponse({ voices: availableVoices });
-      return;
-    }
-    // Not fetched yet: ask the server, answer when it replies (or after 3 s)
-    let answered = false;
-    const answer = (voices) => {
-      if (answered) return;
-      answered = true;
-      sendResponse({ voices: voices || null });
-    };
-    voiceWaiters.push(answer);
-    setTimeout(() => answer(null), 3000);
-    if (isConnected && socket && socket.readyState === WebSocket.OPEN) {
-      try { socket.send(JSON.stringify({ type: 'get_voices' })); } catch {}
-    }
+    // The backend's voice list (null if it can't say within a few seconds)
+    activeBackend().getVoices().then(voices => sendResponse({ voices: voices || null }));
     return true; // respond asynchronously
   } else if (request.action === 'checkBackend') {
-    // Check backend health
-    fetch(`${BACKEND_URL}/health`)
-      .then(response => response.json())
-      .then(data => {
-        sendResponse({ status: 'ok', data: data, wsConnected: isConnected });
-      })
-      .catch(error => {
-        sendResponse({ status: 'error', error: error.message, wsConnected: isConnected });
-      });
+    // Is the voice backend ready? (popup and widget)
+    const backend = activeBackend();
+    backend.status().then(result => {
+      sendResponse({ ...result, backend: backend.id, ready: backend.isReady() });
+    });
     return true; // Keep message channel open for async response
   } else if (request.action === 'stopReading') {
     // Content script already stopped its audio; cancel server-side work.
@@ -577,23 +410,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
 });
 
-// Initialize WebSocket on service worker start
-initializeWebSocket();
+// Look for the server on service worker start
+serverBackend.start();
 
 // Keep service worker alive
 chrome.alarms.create('keepAlive', { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === 'keepAlive') {
-    // Send ping to keep WebSocket alive
-    if (isConnected && socket && socket.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type: 'ping' }));
-    } else if (extensionOn && !reconnectTimer) {
-      // Server was off for a while: connect by itself once it's started
-      reconnectAttempts = 0;
-      currentReconnectDelay = WS_RECONNECT_CONFIG.initialDelay;
-      initializeWebSocket();
-    }
-  }
+  if (alarm.name === 'keepAlive') serverBackend.keepAlive();
 });
 
 // Handle extension install/update
@@ -655,11 +478,12 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 
 // Export for debugging
 self.getConnectionStatus = () => ({
-  connected: isConnected,
+  backend: activeBackend().id,
+  connected: activeBackend().isReady(),
   pendingRequests: pendingRequests.size,
   streamingSessions: streamingSessions.size
 });
-// Closing a tab cancels whatever the server was still generating for it
+// Closing a tab cancels whatever the backend was still generating for it
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (!changeInfo.url) return;
   if (isReaderUrl(changeInfo.url)) rememberReaderTab(tabId);

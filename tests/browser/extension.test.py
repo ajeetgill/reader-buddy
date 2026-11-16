@@ -53,9 +53,9 @@ async def playback(p, be_python):
         await asyncio.sleep(4)
         ctx, sw, page, errors = await launch(p)
         for _ in range(20):
-            if await sw.evaluate('isConnected'): break
+            if await sw.evaluate('serverBackend.isReady()'): break
             await asyncio.sleep(1)
-        print(ok(await sw.evaluate('isConnected')), 'connects to the server by itself')
+        print(ok(await sw.evaluate('serverBackend.isReady()')), 'connects to the server by itself')
         await select_paragraph(page); await press_play(sw)
         lit = 0
         for _ in range(16):

@@ -21,10 +21,12 @@ Where the project stands and what's planned. Status as of November 2026.
 - Removed unused code that was loaded into every page (old highlighter and estimated-sentence fallback).
 - Regression tests live in `tests/` and run with `npm test`.
 - The server can start at login (`backend/autostart_macos.sh`, `autostart_linux.sh`), loads the model on first read and frees it when idle, and refuses connections from web pages.
+- A built-in voice runs Kokoro inside the browser (WebGPU), so the extension works with nothing else installed; the local server is optional (Settings → Voice engine runs).
 - Voice models are pluggable (`backend/engines/`). Supertonic 3 is available as an optional engine for 31 languages.
 
 ## Planned
 
+0. **Publish on the Chrome Web Store** (privacy policy and listing; see docs/privacy.md). After that: Supertonic 3 in the browser, and a fallback for browsers without WebGPU.
 1. **More engines.** Pocket TTS for voice cloning. For engines without word timings, an alignment step would make the highlight exact.
 2. **OCR for scanned PDFs**, and EPUB ebooks.
 3. **Tables and footnotes in PDFs**: detect them so they're skipped or read in a sensible order.
@@ -39,6 +41,8 @@ Where the project stands and what's planned. Status as of November 2026.
 ## Before any release
 
 - Run `npm test` in `tests/` (and `npm run test:browser`)
+- Test with the server stopped (built-in voice), with it running, and with each "Voice engine runs" setting
+- Test a first run in a fresh Chrome profile (the voice download)
 
 - Test all 11 voices, several speeds, and long texts (multiple chunks)
 - Test stop, pause/resume and speed changes mid-read

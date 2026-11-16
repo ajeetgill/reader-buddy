@@ -14,7 +14,7 @@ npm test
 |---|---|
 | `extension/` | Word highlighting, the audio player (pause, seek, ends), progress bar and timer, voices and models, finding the article on a page, message routing in the background script, the reader page (PDF, Word, text files) |
 | `pdf/` | PDF reading order: running headers and page numbers skipped, words split across lines rejoined, one and two columns (including narrow IEEE-style gutters and the sideways arXiv stamp) |
-| `server/` | The Python server with stand-in voice models (no downloads): both engines, switching models, Supertonic missing or crashing |
+| `server/` | The Python server with stand-in voice models (no downloads): both engines, switching models, Supertonic missing or crashing, web pages refused, the model freed when idle |
 
 The server tests use `backend/venv`, and need ports 8000 and 8001 free, so stop your own server first (they're skipped, with a note, if it's running).
 

@@ -17,6 +17,8 @@ cd backend
 
 Keep the terminal open. The first read downloads the voice model, so it's slower.
 
+To skip this step from now on, `./autostart_macos.sh install` (or `./autostart_linux.sh install`) starts the server at every login.
+
 Optional, for other languages: `./install_supertonic.sh` adds Supertonic 3 voices (restart the server afterwards).
 
 ## 3. Load the extension (once)

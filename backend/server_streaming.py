@@ -5,9 +5,11 @@ WebSocket on ws://localhost:8001 streams speech to the extension; a small
 Flask app on http://localhost:8000/health reports status. Speech comes from
 pluggable engines (see engines/): Kokoro by default, Supertonic 3 if installed.
 """
+import gc
 import os
 import re
 import json
+import time
 import base64
 import asyncio
 import logging
@@ -36,6 +38,67 @@ CORS(app, resources={
 # Models aren't built for concurrent calls, and parallel requests would only
 # fight for the CPU anyway — one synthesis step at a time.
 _synth_lock = Lock()
+
+# Only the extension (and local scripts) may connect. A web page always sends
+# its own Origin, so an ordinary site can't open a socket to this server;
+# programs that aren't browsers send none.
+ALLOWED_ORIGINS = [re.compile(r'chrome-extension://[a-p]{32}'), None]
+
+# When the server is started at login (autostart_macos.sh / autostart_linux.sh)
+# it shouldn't hold a model in memory all day:
+#   READER_BUDDY_LAZY=1                  load the model on the first read, not at start
+#   READER_BUDDY_IDLE_UNLOAD_MINUTES=15  free the model after this long without a read (0 = never)
+LAZY_START = os.environ.get('READER_BUDDY_LAZY') == '1'
+try:
+    IDLE_UNLOAD_SECONDS = max(0.0, float(os.environ.get('READER_BUDDY_IDLE_UNLOAD_MINUTES', '0') or 0)) * 60
+except ValueError:
+    IDLE_UNLOAD_SECONDS = 0.0
+_last_used = time.monotonic()
+
+
+class _QuietRefusals(logging.Filter):
+    """A refused web page is one line in the log, not a traceback."""
+    def filter(self, record):
+        exc = record.exc_info[1] if record.exc_info else None
+        if isinstance(exc, websockets.exceptions.InvalidOrigin):
+            logger.info(f"Refused a connection from a web page ({exc})")
+            return False
+        return True
+
+
+logging.getLogger('websockets.server').addFilter(_QuietRefusals())
+
+
+def _touch():
+    global _last_used
+    _last_used = time.monotonic()
+
+
+def unload_if_idle(idle_seconds):
+    """Free every loaded model if nothing has been read for idle_seconds.
+    Returns True if something was unloaded. The next read loads it again."""
+    if time.monotonic() - _last_used < idle_seconds:
+        return False
+    if not _synth_lock.acquire(blocking=False):
+        return False  # a read is in progress
+    try:
+        if time.monotonic() - _last_used < idle_seconds:
+            return False
+        loaded = [e for e in engines.load_engines().values() if e.is_loaded()]
+        for engine in loaded:
+            logger.info(f"Idle for {idle_seconds / 60:.0f} min: unloading {engine.name}")
+            engine.unload()
+        if loaded:
+            gc.collect()
+        return bool(loaded)
+    finally:
+        _synth_lock.release()
+
+
+async def idle_watch(idle_seconds):
+    while True:
+        await asyncio.sleep(min(60.0, max(1.0, idle_seconds / 2)))
+        await asyncio.to_thread(unload_if_idle, idle_seconds)
 
 # Batch size configuration
 # Adjust these values to control audio cohesion vs initial latency trade-off
@@ -238,6 +301,7 @@ def _activate(engine):
     """One model in memory at a time; waits for any step in progress."""
     with _synth_lock:
         engines.use_only(engine)
+        _touch()
     try:
         with open(LAST_ENGINE_FILE, 'w') as f:
             f.write(engine.id)
@@ -248,7 +312,10 @@ def _activate(engine):
 def _next_segment(gen):
     """Run one engine step (blocking) — called via asyncio.to_thread."""
     with _synth_lock:
-        return next(gen, None)
+        try:
+            return next(gen, None)
+        finally:
+            _touch()
 
 
 async def handle_tts_streaming(websocket, data, cancel_event):
@@ -502,7 +569,10 @@ async def main():
     """Main async function"""
     engines.load_engines()
     # Load + warm the model in the background; requests that arrive first wait for it
-    Thread(target=warm_up, daemon=True).start()
+    if LAZY_START:
+        logger.info("Lazy start: the model loads on the first read")
+    else:
+        Thread(target=warm_up, daemon=True).start()
 
     # Start Flask in a separate thread for health checks
     flask_thread = Thread(target=run_flask, daemon=True)
@@ -510,7 +580,10 @@ async def main():
 
     # Start WebSocket server
     logger.info("Starting WebSocket streaming server on ws://localhost:8001")
-    async with websockets.serve(handle_websocket, "localhost", 8001):
+    async with websockets.serve(handle_websocket, "localhost", 8001, origins=ALLOWED_ORIGINS):
+        if IDLE_UNLOAD_SECONDS:
+            logger.info(f"Models are unloaded after {IDLE_UNLOAD_SECONDS / 60:.0f} min without a read")
+            watcher = asyncio.create_task(idle_watch(IDLE_UNLOAD_SECONDS))
         await asyncio.Future()  # Run forever
 
 

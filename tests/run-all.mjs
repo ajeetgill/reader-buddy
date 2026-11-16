@@ -29,6 +29,7 @@ add('pdf', 'single-column.test.mjs', process.execPath, [path.join(HERE, 'pdf', '
 const server = f => path.join(HERE, 'server', f);
 add('server', 'engines.test.py', python, [server('engines.test.py')]);
 add('server', 'model-switching.test.py', python, [server('model-switching.test.py')]);
+add('server', 'origin-and-idle.test.py', python, [server('origin-and-idle.test.py')]);
 add('server', 'missing-or-crashing.test.py (not installed)', python, [server('missing-or-crashing.test.py'), 'missing']);
 add('server', 'missing-or-crashing.test.py (crash)', python, [server('missing-or-crashing.test.py'), 'crash'], { FAKE_ST_FAIL: '1' });
 if (withBrowser) add('browser', 'extension.test.py', 'python3', [path.join(HERE, 'browser', 'extension.test.py'), python]);

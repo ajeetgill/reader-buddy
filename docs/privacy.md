@@ -23,7 +23,7 @@ It makes no other requests.
 - The downloaded voice files, in the extension's cache. Settings → Voice engine → "Remove downloaded voice" deletes them.
 - Audio you have already listened to, so it replays without being generated again (up to 500 MB, in the browser's storage for the site you were reading).
 
-Removing the extension removes its settings and the downloaded voice.
+Removing the extension removes its settings and the downloaded voice. The replay audio is stored with each site's own data and goes when you clear that site's data in the browser.
 
 ## Permissions
 

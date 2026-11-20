@@ -34,6 +34,8 @@ function createServerBackend(hooks) {
   let probing = false;
   // "Server not running" is announced once per outage, not after every round of retries
   let announcedServerDown = false;
+  // ...and logged once too, so the console doesn't fill up while you use the built-in voice
+  let loggedServerDown = false;
   // Set from the server's 'connected' message
   let hasWordTimings = false;
   // Voice list from the server (all installed engines); see js/voices.js
@@ -69,7 +71,10 @@ function createServerBackend(hooks) {
     const up = await serverIsUp();
     probing = false;
     if (!up) {
-      console.log('Reader Buddy server is not running (start it with backend/start_streaming.sh); will check again');
+      if (!loggedServerDown) {
+        loggedServerDown = true;
+        console.log('Reader Buddy server is not running; checking for it in the background (start it with backend/start_streaming.sh)');
+      }
       if (hooks.isEnabled()) scheduleReconnect();
       return;
     }
@@ -83,6 +88,7 @@ function createServerBackend(hooks) {
         console.log('WebSocket connected');
         isConnected = true;
         announcedServerDown = false;
+        loggedServerDown = false;
         try { socket.send(JSON.stringify({ type: 'get_voices' })); } catch {}
 
         // Reset reconnection state on successful connection
@@ -152,8 +158,6 @@ function createServerBackend(hooks) {
   function scheduleReconnect() {
     // Check if we've exceeded max attempts
     if (WS_RECONNECT_CONFIG.maxAttempts > 0 && reconnectAttempts >= WS_RECONNECT_CONFIG.maxAttempts) {
-      console.log(`Server not reachable after ${reconnectAttempts} attempts; checking again every 30 seconds`);
-
       // Tell the tabs once; they only show it if the player is open
       if (!announcedServerDown) {
         announcedServerDown = true;
@@ -171,8 +175,6 @@ function createServerBackend(hooks) {
     const jitter = currentReconnectDelay * WS_RECONNECT_CONFIG.jitter;
     const jitterValue = (Math.random() * 2 - 1) * jitter; // Random between -jitter and +jitter
     const delayWithJitter = Math.round(currentReconnectDelay + jitterValue);
-
-    console.log(`Scheduling WebSocket reconnection attempt ${reconnectAttempts + 1} in ${delayWithJitter}ms`);
 
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
@@ -253,7 +255,9 @@ function createServerBackend(hooks) {
       if (isConnected && socketOpen()) {
         socket.send(JSON.stringify({ type: 'ping' }));
       } else if (hooks.isEnabled() && !reconnectTimer) {
-        resetBackoff();
+        // After a round of quick retries found nothing, one check per 30 s is
+        // enough (a read, or the server starting, brings it back quickly)
+        if (!announcedServerDown) resetBackoff();
         connect();
       }
     }

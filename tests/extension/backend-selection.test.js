@@ -6,8 +6,8 @@ const EXT = require('path').join(__dirname, '../../extension/js/') + '';
 const ok = c => c ? 'OK  ' : 'FAIL';
 const tick = (ms = 5) => new Promise(r => setTimeout(r, ms));
 
-function boot({ engineLocation, serverUp }) {
-  const w = { tabs: [], sockets: [], enginePosts: [], documents: 0, closed: 0, serverUp };
+function boot({ engineLocation, serverUp, stored = {} }) {
+  const w = { tabs: [], sockets: [], enginePosts: [], documents: 0, closed: 0, serverUp, stored: { ...stored } };
   const ev = (set) => ({ addListener: set });
   let onMessage, onStorage, onConnect, onRemoved;
   // the offscreen document: connects a port as soon as it is created
@@ -26,7 +26,9 @@ function boot({ engineLocation, serverUp }) {
       create: () => Promise.resolve({ id: 99 }), get: (id) => Promise.resolve({ id, index: 0, windowId: 1 }),
       onUpdated: ev(() => {}), onRemoved: ev(f => onRemoved = f) },
     storage: { session: { get: () => Promise.resolve({}), set: () => Promise.resolve() },
-      local: { get: () => Promise.resolve(engineLocation ? { engineLocation } : {}) }, onChanged: ev(f => onStorage = f) },
+      local: { get: () => Promise.resolve({ ...(engineLocation ? { engineLocation } : {}), ...w.stored }),
+        set: (o) => { Object.assign(w.stored, o); return Promise.resolve(); },
+        remove: (k) => { delete w.stored[k]; return Promise.resolve(); } }, onChanged: ev(f => onStorage = f) },
     commands: { onCommand: ev(() => {}) },
     contextMenus: { onClicked: ev(() => {}), create() {}, removeAll(cb) { cb && cb(); } },
     alarms: { create() {}, onAlarm: ev(() => {}) }
@@ -132,5 +134,22 @@ function boot({ engineLocation, serverUp }) {
   console.log(ok(r && r.ok && w.closed === 1 && w.documents === 0), 'the options page can close the engine (to remove the downloaded voice)');
   w.read(1); await tick(30);
   console.log(ok(w.documents === 1), 'and the next read opens it again');
+
+  // --- Downloading the voice before the first read
+  w = boot({ serverUp: false }); await tick(20);
+  await w.ask('unloadEngine');
+  console.log(ok(w.stored.voiceRemoved === true), 'removing the voice in Settings is remembered');
+  w = boot({ engineLocation: 'browser', serverUp: false }); await tick(30);
+  console.log(ok(w.documents === 1 && w.enginePosts.some(m => m.type === 'prepare') && w.engineTts().length === 0),
+    'the service worker starts and the voice isn\'t downloaded: it starts downloading with no read');
+  w = boot({ engineLocation: 'browser', serverUp: false, stored: { voiceRemoved: true } }); await tick(30);
+  console.log(ok(w.documents === 0 && !w.enginePosts.length), 'after Remove downloaded voice, it isn\'t downloaded again by itself');
+  w.read(1); await tick(30);
+  console.log(ok(w.engineTts().length === 1 && !('voiceRemoved' in w.stored)), 'pressing play downloads it again, and later starts may download it too');
+  w = boot({ engineLocation: 'browser', serverUp: false, stored: { voiceRemoved: true } }); await tick(20);
+  await w.ask('prepareEngine');
+  console.log(ok(!('voiceRemoved' in w.stored)), '"Download now" in Settings does the same');
+  w = boot({ engineLocation: 'server', serverUp: false }); await tick(30);
+  console.log(ok(w.documents === 0 && !w.enginePosts.length), '"Local server": the built-in voice is never downloaded');
   process.exit(0);
 })();

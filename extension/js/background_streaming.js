@@ -271,7 +271,9 @@ function handleAudioChunk(data) {
     receivedAt: Date.now()
   });
   
-  console.log(`Audio chunk ${chunkIndex} received for request ${requestId} (batch: ${batchStart}-${batchEnd})`);
+  // The local server says which sentences a chunk covers; the built-in voice doesn't
+  const batch = batchStart != null && batchEnd != null ? ` (sentences ${batchStart}-${batchEnd})` : '';
+  console.log(`Audio chunk ${chunkIndex} received for request ${requestId}${batch}`);
 }
 
 // Handle stream end message
@@ -390,6 +392,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return;
   } else if (request.action === 'readText') {
     const backend = activeBackend();
+    if (backend === browserBackend) chrome.storage.local.remove('voiceRemoved').catch(() => {});
     // Automatic and the server isn't connected: look for it, so the next read can use it
     if (engineLocation === 'auto' && backend !== serverBackend) serverBackend.start();
     if (!backend.isReady()) {
@@ -456,9 +459,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     });
     return true; // Keep message channel open for async response
   } else if (request.action === 'prepareEngine') {
+    chrome.storage.local.remove('voiceRemoved').catch(() => {});
     // Options page: download / start the built-in voice now
     browserBackend.prepare();
   } else if (request.action === 'unloadEngine') {
+    // Settings removed the voice's files: don't download them again by ourselves
+    chrome.storage.local.set({ voiceRemoved: true }).catch(() => {});
     // Options page: stop the built-in voice so its downloaded files can be removed
     browserBackend.unload().then(() => sendResponse({ ok: true }));
     return true;
@@ -477,6 +483,52 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === 'keepAlive' && engineLocation !== 'browser') serverBackend.keepAlive();
 });
 
+// ---- Downloading the built-in voice before the first read ----
+// The download (about 330 MB) is the slow part of a first read, so it starts
+// as soon as the extension runs instead. Not when only the local server is used.
+
+// Where the engine's download code keeps the model; kept in step with
+// MODEL_ID and the dtype in js/engine/kokoro.js
+const VOICE_MODEL_CACHE = 'transformers-cache';
+const VOICE_MODEL_URL = 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped/resolve/main/onnx/model.onnx';
+
+const SERVER_CONNECT_GRACE_MS = 4000;
+
+async function voiceDownloaded() {
+  try {
+    if (!(await caches.has(VOICE_MODEL_CACHE))) return false;
+    return !!(await (await caches.open(VOICE_MODEL_CACHE)).match(VOICE_MODEL_URL));
+  } catch { return false; }
+}
+
+// evenIfDownloaded: also load an already downloaded voice (after install or
+// update). Otherwise only download a voice that isn't on this computer yet, so
+// waking the service worker doesn't load the model when nobody is reading.
+async function prepareBuiltInVoice(reason, { evenIfDownloaded = false } = {}) {
+  try {
+    const { engineLocation: saved, voiceRemoved } = await chrome.storage.local.get(['engineLocation', 'voiceRemoved']);
+    if (saved === 'server') return;
+    // Removed in Settings: wait until it is wanted again (play or "Download now")
+    if (voiceRemoved) return;
+    // Automatic: give the local server a moment to connect; while it is the
+    // one reading, the built-in voice isn't needed
+    if (saved !== 'browser') {
+      await new Promise(r => setTimeout(r, SERVER_CONNECT_GRACE_MS));
+      if (engineLocation !== 'browser' && serverBackend.isReady()) return;
+    }
+    if (!evenIfDownloaded && await voiceDownloaded()) return;
+    console.log(`Built-in voice: preparing it now (${reason})`);
+    browserBackend.prepare();
+  } catch (e) {
+    console.warn('Built-in voice: could not start preparing it:', e);
+  }
+}
+
+// Every time the service worker starts (including after the extension is
+// reloaded): make sure the voice is downloaded, whether or not Chrome sent
+// onInstalled
+prepareBuiltInVoice('service worker started');
+
 // Handle extension install/update
 chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason === 'install') {
@@ -485,13 +537,8 @@ chrome.runtime.onInstalled.addListener((details) => {
     console.log('Reader Buddy updated!');
   }
   
-  // Download the built-in voice now rather than on the first read (the
-  // download is the slow part). Not when only the local server is used.
-  if (details.reason === 'install' || details.reason === 'update') {
-    chrome.storage.local.get(['engineLocation']).then(({ engineLocation: saved }) => {
-      if (saved !== 'server') browserBackend.prepare();
-    }).catch(() => {});
-  }
+  // Install or update: download the voice and load it, so the first read starts quickly
+  if (details.reason === 'install' || details.reason === 'update') prepareBuiltInVoice(details.reason, { evenIfDownloaded: true });
 
   // Context menu items (removeAll first: they survive extension updates)
   chrome.contextMenus.removeAll(() => {

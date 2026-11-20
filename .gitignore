@@ -41,3 +41,18 @@ node_modules/
 # Python bytecode (anywhere)
 __pycache__/
 *.pyc
+
+# Local settings and AI-tool session data
+.env
+.hive-mind/
+**/.hive-mind/
+
+# Personal start shortcut
+Start Reader Buddy.command
+
+# Test dependencies
+tests/node_modules/
+
+NEXT_STEPS.md
+# Packaged extension
+reader-buddy-*.zip

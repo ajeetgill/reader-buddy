@@ -1,0 +1,13 @@
+{
+  "name": "reader-buddy-tools",
+  "private": true,
+  "type": "module",
+  "description": "Rebuilds the vendored in-browser voice engine in extension/lib/tts/. Only needed when updating kokoro-js.",
+  "scripts": {
+    "build:engine": "node build-engine.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "kokoro-js": "1.2.1"
+  }
+}

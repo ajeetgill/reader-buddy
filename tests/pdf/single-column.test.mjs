@@ -1,0 +1,13 @@
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+const PdfLayout = require(new URL('../../extension/js/pdf-layout.js', import.meta.url).pathname);
+const fs = await import('fs');
+const FIX = new URL('../fixtures/', import.meta.url).pathname;
+const doc = await pdfjs.getDocument({ data: new Uint8Array(fs.readFileSync(FIX + 'single_word.pdf')), isEvalSupported: false }).promise;
+const page = await doc.getPage(1), vp = page.getViewport({ scale: 1 }), tc = await page.getTextContent();
+const [L] = PdfLayout.layoutDocument([{ items: tc.items, width: vp.width, height: vp.height }]);
+const text = L.blocks.filter(b => !b.skip).map(b => b.items.map(i => tc.items[i].str).join(' ')).join(' ');
+const order = [...text.matchAll(/L(\d+)\b/g)].map(m => +m[1]);
+const inOrder = order.length === 45 && order.every((n, k) => n === k + 1);
+console.log((!L.twoColumns && inOrder) ? 'OK  ' : 'FAIL', 'single-column page, one word per text run: not split into columns, all 45 lines in order');

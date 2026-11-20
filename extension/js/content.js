@@ -28,9 +28,8 @@ let audioDuration = 0;
 let currentTime = 0;
 let progressInterval = null;
 let isMinimized = false;
+let isDraggingProgress = false; // the user is dragging the progress bar handle
 
-let textHighlighter = null;
-let simpleTextSync = null;
 let wordSync = null;          // real-timing word highlighter (word-sync.js)
 let lastSelectionRange = null; // range of the text the user last selected
 let pendingReadRange = null;   // range to read next (set when resuming after a speed change)
@@ -127,60 +126,9 @@ function stopDragging() {
   }
 }
 
-// ---- Text sync initialization ----
-
-function initializeSimpleTextSync(textToRead) {
-  if (!simpleTextSync || !textToRead.trim()) return false;
-
-  console.log('[Reader Buddy] Initializing simple text sync…');
-
-  try {
-    const selection = window.getSelection();
-    let container = null;
-    if (selection.rangeCount > 0) {
-      const range = selection.getRangeAt(0);
-      container = range.commonAncestorContainer;
-      if (container.nodeType === Node.TEXT_NODE) container = container.parentElement;
-    }
-
-    if (!container) {
-      console.warn('[Reader Buddy] No container found for selected text');
-      // Clean up any leftover state from a previous chunk so the next
-      // streaming session starts with a blank slate.
-      simpleTextSync.cleanup();
-      return false;
-    }
-
-    const success = simpleTextSync.initialize(textToRead, container);
-    if (!success) {
-      console.warn('[Reader Buddy] Simple sync initialization failed');
-      return false;
-    }
-
-    isHighlightingEnabled = true;
-    currentPlayingContainer = container;
-
-    console.log('[Reader Buddy] Simple sync initialized:', {
-      sentences: simpleTextSync.getState().sentences
-    });
-    return true;
-  } catch (error) {
-    console.error('[Reader Buddy] Error initializing simple text sync:', error);
-    return false;
-  }
-}
-
 // ---- System initialization ----
 
 function initializeHighlightingSystem() {
-  if (!textHighlighter) {
-    textHighlighter = new TextHighlighter();
-  }
-
-  if (!simpleTextSync) {
-    simpleTextSync = new SimpleTextSync();
-  }
-
   if (!wordSync && window.WordSync) {
     wordSync = new WordSync();
   }
@@ -394,16 +342,30 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       ensureWidget();
       startArticleRead();
       break;
+    // Server notices only matter while the player is open, and never when the
+    // extension is turned off
     case 'connectionStatus':
-      updateConnectionStatus(request.connected);
-      if (!request.connected && floatingWidget) {
-        showError('Lost connection to TTS server. Check if the server is still running.');
+      updateConnectionStatus(request.connected, request.backend);
+      if (!request.connected && extensionEnabled && floatingWidget) {
+        showError('Lost connection to the Reader Buddy server. Check that it\'s still running.');
+      }
+      break;
+    // The built-in voice is downloading or starting: say so while a read is waiting for it
+    case 'engineStatus':
+      if (!extensionEnabled || !floatingWidget || audioState !== AudioState.LOADING) break;
+      if (request.state === 'downloading') {
+        const pct = request.total ? ` ${Math.floor(100 * request.loaded / request.total)}%` : '';
+        showStatus(`Downloading the voice (first time only)${pct}`);
+      } else if (request.state === 'starting') {
+        showStatus('Starting the voice...');
+      } else if (request.state === 'ready') {
+        showStatus('Generating speech...');
       }
       break;
     case 'connectionFailed':
       updateConnectionStatus(false);
-      if (request.maxAttemptsReached) {
-        showError('Failed to connect to TTS server. Start it with: python server_streaming.py');
+      if (request.maxAttemptsReached && extensionEnabled && floatingWidget) {
+        showError('The Reader Buddy server isn\'t running. Start it with ./start_streaming.sh in the backend folder.');
       }
       break;
   }

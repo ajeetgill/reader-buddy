@@ -2,20 +2,22 @@
   "manifest_version": 3,
   "name": "Reader Buddy",
   "version": "1.0.0",
-  "description": "Natural text-to-speech for Chrome using local Kokoro TTS",
+  "description": "Natural text-to-speech for Chrome that runs on your own computer",
   "permissions": [
     "activeTab",
     "storage",
     "contextMenus",
-    "alarms"
+    "alarms",
+    "offscreen"
   ],
   "host_permissions": [
-    "http://localhost:8000/*",
-    "ws://localhost:8001/*",
     "<all_urls>"
   ],
   "background": {
     "service_worker": "js/background_streaming.js"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   },
   "content_scripts": [
     {
@@ -27,8 +29,6 @@
         "js/audio-cache-manager.js",
         "js/audio-transitioner.js",
         "js/streaming-audio-player.js",
-        "js/text-highlighter.js",
-        "js/simple-text-sync.js",
         "js/visual-feedback.js",
         "js/voices.js",
         "js/widget-ui.js",

@@ -1,0 +1,5 @@
+kokoro-js 1.2.1 (Apache-2.0)
+@huggingface/transformers 3.8.1 (Apache-2.0), with onnxruntime-web 1.22.0-dev.20250409-89f8206ba4 (MIT)
+phonemizer 1.2.1 (Apache-2.0; bundles espeak-ng, GPL-3.0-or-later)
+
+Built by tools/build-engine.mjs. Do not edit these files by hand.

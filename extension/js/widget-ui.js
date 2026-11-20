@@ -262,7 +262,6 @@ function setupWidgetEventListeners() {
     // Streaming audio: works even after the server has finished sending
     // (isStreamingMode is false then, but audio is still playing)
     if (!currentAudio) restartAtNewSpeed();
-    if (simpleTextSync?.getState().isActive) simpleTextSync.updateSpeed(currentSpeed);
     savePreferences();
   });
 
@@ -407,7 +406,7 @@ function setupWidgetEventListeners() {
       if (chrome.runtime.lastError || !response) {
         updateConnectionStatus(false);
       } else {
-        updateConnectionStatus(response.status === 'ok');
+        updateConnectionStatus(response.status === 'ok', response.backend);
       }
     });
   } catch (e) {
@@ -578,22 +577,26 @@ function updatePlayPauseButton() {
   );
 }
 
+// Which backend reads: 'server' (local Python server) or 'browser' (built-in voice)
+let voiceBackend = 'server';
+
 // Update the wifi icon and connected class in the widget header
-function updateConnectionStatus(connected) {
+function updateConnectionStatus(connected, backend) {
   isBackendConnected = connected;
+  if (backend) voiceBackend = backend;
   if (!floatingWidget) return;
   const statusEl = floatingWidget.querySelector('.connection-status');
   if (!statusEl) return;
   const icons = window.lucideIcons;
   if (connected) {
     statusEl.classList.add('connected');
-    statusEl.title = 'Connected to TTS server';
+    statusEl.title = voiceBackend === 'browser' ? 'Built-in voice ready' : 'Connected to the local server';
     statusEl.innerHTML = icons
       ? icons.createIconElement('wifi', { size: 16 })
       : '';
   } else {
     statusEl.classList.remove('connected');
-    statusEl.title = 'Disconnected from TTS server';
+    statusEl.title = voiceBackend === 'browser' ? 'The built-in voice isn\'t available' : 'The local server isn\'t running';
     statusEl.innerHTML = icons
       ? icons.createIconElement('wifiOff', { size: 16 })
       : '';
@@ -602,6 +605,7 @@ function updateConnectionStatus(connected) {
 
 // Show a transient error toast
 function showError(message) {
+  hideStatus();   // an error ends whatever "Generating speech..." was waiting for
   const errorDiv = document.createElement('div');
   errorDiv.className = 'reader-buddy-error';
   errorDiv.textContent = message;

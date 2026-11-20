@@ -1,23 +1,12 @@
 // Background service worker for Reader Buddy with streaming support
-// Handles communication between content scripts, popup, and backend server
+// Handles communication between content scripts, popup, and the voice backend
 
-const BACKEND_URL = 'http://localhost:8000';
-const WS_URL = 'ws://localhost:8001';
+// Voice backends: each turns a read request into stream_start / audio_chunk /
+// stream_end messages. See js/backends/.
+if (typeof importScripts === 'function') importScripts('backends/server-backend.js', 'backends/browser-backend.js');
 
-// WebSocket reconnection configuration
-const WS_RECONNECT_CONFIG = {
-  initialDelay: 1000,      // Start with 1 second
-  maxDelay: 30000,         // Max 30 seconds
-  multiplier: 1.5,         // Exponential backoff multiplier
-  maxAttempts: 10,         // Max reconnection attempts (0 = infinite)
-  jitter: 0.3              // 30% jitter to prevent thundering herd
-};
-
-let socket = null;
-let isConnected = false;
 let pendingRequests = new Map(); // Track pending TTS requests
 let streamingSessions = new Map(); // Track active streaming sessions
-let reconnectTimer = null;
 
 // ---- Reader page (reader.html: PDF / Word files) ----
 // Extension pages don't run content scripts, so the reader page gets its
@@ -92,181 +81,118 @@ function readPageInTab(tab) {
     if (looksLikePdf(tab.url)) openReader(tab.id, tab.url);
   });
 }
-let reconnectAttempts = 0;
-let currentReconnectDelay = WS_RECONNECT_CONFIG.initialDelay;
 
-// Initialize WebSocket connection
-// Is the server running? Asked over HTTP first because a failed fetch is silent,
-// while a refused WebSocket always lands in chrome://extensions → Errors.
-const HEALTH_URL = 'http://localhost:8000/health';
-let probing = false;
-async function serverIsUp() {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 2000);
-  try {
-    const res = await fetch(HEALTH_URL, { cache: 'no-store', signal: ctrl.signal });
-    return res.ok;
-  } catch (e) {
-    return false;
-  } finally {
-    clearTimeout(timer);
-  }
-}
+// The popup's on/off switch: while off, don't look for the server at all
+let extensionOn = true;
 
-async function initializeWebSocket() {
-  if (probing || (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING))) return;
-  probing = true;
-  const up = await serverIsUp();
-  probing = false;
-  if (!up) {
-    console.log('Reader Buddy server is not running (start it with backend/start_streaming.sh); will check again');
-    scheduleReconnect();
-    return;
-  }
-  if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) return;
-  console.log('Initializing WebSocket connection...');
-  
-  try {
-    socket = new WebSocket(WS_URL);
-    
-    socket.onopen = () => {
-      console.log('WebSocket connected');
-      isConnected = true;
-      try { socket.send(JSON.stringify({ type: 'get_voices' })); } catch {}
-      
-      // Reset reconnection state on successful connection
-      reconnectAttempts = 0;
-      currentReconnectDelay = WS_RECONNECT_CONFIG.initialDelay;
-      
-      // Clear reconnect timer
-      if (reconnectTimer) {
-        clearTimeout(reconnectTimer);
-        reconnectTimer = null;
-      }
-      
-      // Notify all tabs of connection status
-      broadcast({ action: 'connectionStatus', connected: true });
-    };
-    
-    socket.onclose = () => {
-      console.log('WebSocket disconnected');
-      isConnected = false;
-      socket = null;
-      
-      // Clear any active streaming sessions
-      streamingSessions.clear();
-      
+// Where the voice runs (Options → "Voice engine runs"):
+//   'auto'     the local server when it is running, otherwise the built-in voice
+//   'browser'  always the built-in voice; never look for the server
+//   'server'   always the local server
+let engineLocation = 'auto';
+const ENGINE_LOCATIONS = ['auto', 'browser', 'server'];
+
+const serverBackend = createServerBackend({
+  isEnabled: () => extensionOn && engineLocation !== 'browser',
+  onEvent: handleBackendEvent,
+  onConnection(connected, wasConnected) {
+    if (connected) {
+      broadcast({ action: 'connectionStatus', connected: true, backend: 'server' });
+      return;
+    }
+    // Reads the server was in the middle of are over
+    const interrupted = new Set();
+    for (const [requestId, session] of streamingSessions) {
+      if (session.backend === serverBackend) { interrupted.add(session.tabId); streamingSessions.delete(requestId); }
+    }
+    for (const [requestId, req] of pendingRequests) {
+      if (req.backend === serverBackend) { interrupted.add(req.tabId); pendingRequests.delete(requestId); }
+    }
+    if (!wasConnected) return;
+    if (engineLocation === 'server') {
       // Notify all tabs of disconnection
-      broadcast({ action: 'connectionStatus', connected: false });
-      
-      // Attempt to reconnect with exponential backoff
-      scheduleReconnect();
-    };
-    
-    socket.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        console.log('WebSocket message received:', data.type);
-        
-        switch (data.type) {
-          case 'connected':
-            serverHasWordTimings = Array.isArray(data.features) && data.features.includes('word-timings');
-            console.log('Server confirmed connection', data.features,
-              serverHasWordTimings ? '' : '— OLD SERVER: restart it to get word highlighting and cancel');
-            break;
-            
-          case 'stream_start':
-            handleStreamStart(data);
-            break;
-            
-          case 'audio_chunk':
-            handleAudioChunk(data);
-            break;
-            
-          case 'stream_end':
-            handleStreamEnd(data);
-            break;
-            
-          case 'audio':
-            handleAudioResponse(data);
-            break;
-            
-          case 'error':
-            handleErrorResponse(data);
-            break;
-
-          case 'stream_cancelled':
-            // Server stopped synthesis after a cancel; session already dropped
-            streamingSessions.delete(data.requestId);
-            pendingRequests.delete(data.requestId);
-            break;
-            
-          case 'voices':
-            availableVoices = Array.isArray(data.voices) ? data.voices : null;
-            voiceWaiters.splice(0).forEach(fn => fn(availableVoices));
-            console.log('Voices from server:', availableVoices ? availableVoices.length : 0);
-            break;
-        }
-      } catch (error) {
-        console.error('Error parsing WebSocket message:', error);
-      }
-    };
-    
-    socket.onerror = (error) => {
-      console.log('WebSocket error (the server may have stopped)');
-    };
-    
-  } catch (error) {
-    console.error('Failed to create WebSocket:', error);
-    
-    // Retry connection with exponential backoff
-    scheduleReconnect();
+      broadcast({ action: 'connectionStatus', connected: false, backend: 'server' });
+      return;
+    }
+    // Automatic: the built-in voice takes over from the next read
+    broadcast({ action: 'connectionStatus', connected: browserBackend.isReady(), backend: 'browser' });
+    for (const tabId of interrupted) {
+      Promise.resolve(sendToTab(tabId, {
+        action: 'showError',
+        message: 'The local server stopped. Press play again to carry on with the built-in voice.'
+      })).catch(() => {});
+    }
+  },
+  onUnreachable() {
+    // Only worth saying when the server is the only way to read
+    if (engineLocation === 'server') broadcast({ action: 'connectionFailed', maxAttemptsReached: true });
   }
+});
+
+const browserBackend = createBrowserBackend({
+  onEvent: handleBackendEvent,
+  onEngineStatus(status) {
+    // Download / start-up progress, for the widget and popup
+    broadcast({ action: 'engineStatus', ...status });
+  }
+});
+
+// The backend that handles new reads
+function activeBackend() {
+  if (engineLocation === 'server') return serverBackend;
+  if (engineLocation === 'browser') return browserBackend;
+  return serverBackend.isReady() ? serverBackend : browserBackend;
 }
 
-// Schedule WebSocket reconnection with exponential backoff
-function scheduleReconnect() {
-  // Check if we've exceeded max attempts
-  if (WS_RECONNECT_CONFIG.maxAttempts > 0 && reconnectAttempts >= WS_RECONNECT_CONFIG.maxAttempts) {
-    console.log(`Server not reachable after ${reconnectAttempts} attempts; checking again every 30 seconds`);
-    
-    // Notify all tabs that reconnection has failed
-    broadcast({ action: 'connectionFailed', maxAttemptsReached: true });
-    return;
-  }
-  
-  // Clear any existing timer
-  if (reconnectTimer) {
-    clearTimeout(reconnectTimer);
-  }
-  
-  // Calculate delay with jitter
-  const jitter = currentReconnectDelay * WS_RECONNECT_CONFIG.jitter;
-  const jitterValue = (Math.random() * 2 - 1) * jitter; // Random between -jitter and +jitter
-  const delayWithJitter = Math.round(currentReconnectDelay + jitterValue);
-  
-  console.log(`Scheduling WebSocket reconnection attempt ${reconnectAttempts + 1} in ${delayWithJitter}ms`);
-  
-  reconnectTimer = setTimeout(() => {
-    reconnectTimer = null;
-    reconnectAttempts++;
-    
-    // Update delay for next attempt (exponential backoff)
-    currentReconnectDelay = Math.min(
-      currentReconnectDelay * WS_RECONNECT_CONFIG.multiplier,
-      WS_RECONNECT_CONFIG.maxDelay
-    );
-    
-    initializeWebSocket();
-  }, delayWithJitter);
+function applyEngineLocation(value) {
+  engineLocation = ENGINE_LOCATIONS.includes(value) ? value : 'auto';
+  if (!extensionOn || engineLocation === 'browser') serverBackend.stop();
+  else serverBackend.restart();
 }
 
-// Set from the server's 'connected' message
-let serverHasWordTimings = false;
+chrome.storage.local.get(['readerBuddyEnabled', 'engineLocation']).then(({ readerBuddyEnabled, engineLocation: saved }) => {
+  extensionOn = readerBuddyEnabled !== false;
+  applyEngineLocation(saved);   // starts looking for the server, unless the setting says not to
+}).catch(() => applyEngineLocation('auto'));
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local') return;
+  if (changes.engineLocation) applyEngineLocation(changes.engineLocation.newValue);
+  if (!changes.readerBuddyEnabled) return;
+  extensionOn = changes.readerBuddyEnabled.newValue !== false;
+  if (extensionOn && engineLocation !== 'browser') serverBackend.restart();
+  else serverBackend.stop();
+});
 
-// Voice list from the server (all installed engines); see js/voices.js
-let availableVoices = null;
-const voiceWaiters = [];
+// A stream message from a backend (the same shapes whichever backend sent it)
+function handleBackendEvent(data) {
+  switch (data.type) {
+    case 'stream_start':
+      handleStreamStart(data);
+      break;
+
+    case 'audio_chunk':
+      handleAudioChunk(data);
+      break;
+
+    case 'stream_end':
+      handleStreamEnd(data);
+      break;
+
+    case 'audio':
+      handleAudioResponse(data);
+      break;
+
+    case 'error':
+      handleErrorResponse(data);
+      break;
+
+    case 'stream_cancelled':
+      // Backend stopped synthesis after a cancel; session already dropped
+      streamingSessions.delete(data.requestId);
+      pendingRequests.delete(data.requestId);
+      break;
+  }
+}
 
 // Handle stream start message
 function handleStreamStart(data) {
@@ -281,6 +207,7 @@ function handleStreamStart(data) {
   // Create streaming session
   const session = {
     tabId: request.tabId,
+    backend: request.backend,
     requestId: requestId,
     sampleRate: sampleRate,
     format: format,
@@ -344,7 +271,9 @@ function handleAudioChunk(data) {
     receivedAt: Date.now()
   });
   
-  console.log(`Audio chunk ${chunkIndex} received for request ${requestId} (batch: ${batchStart}-${batchEnd})`);
+  // The local server says which sentences a chunk covers; the built-in voice doesn't
+  const batch = batchStart != null && batchEnd != null ? ` (sentences ${batchStart}-${batchEnd})` : '';
+  console.log(`Audio chunk ${chunkIndex} received for request ${requestId}${batch}`);
 }
 
 // Handle stream end message
@@ -425,27 +354,27 @@ function handleErrorResponse(data) {
   streamingSessions.delete(data.requestId);
 }
 
-// Drop a tab's in-flight requests locally and ask the server to stop
+// Drop a tab's in-flight requests locally and ask the backend to stop
 // synthesizing them, so it doesn't keep burning CPU on audio nobody hears.
 function cancelTabRequests(tabId) {
-  const ids = [];
+  const byBackend = new Map(); // backend -> request ids it is working on
+  const note = (requestId, backend) => {
+    const b = backend || activeBackend();
+    if (!byBackend.has(b)) byBackend.set(b, []);
+    if (!byBackend.get(b).includes(requestId)) byBackend.get(b).push(requestId);
+  };
   for (const [requestId, req] of pendingRequests) {
-    if (req.tabId === tabId) ids.push(requestId);
+    if (req.tabId === tabId) note(requestId, req.backend);
   }
   for (const [requestId, session] of streamingSessions) {
-    if (session.tabId === tabId && !ids.includes(requestId)) ids.push(requestId);
+    if (session.tabId === tabId) note(requestId, session.backend);
   }
-  ids.forEach(id => {
-    pendingRequests.delete(id);
-    streamingSessions.delete(id);
-  });
-  if (ids.length && isConnected && socket && socket.readyState === WebSocket.OPEN) {
-    try {
-      socket.send(JSON.stringify({ type: 'cancel', requestIds: ids }));
-      console.log('Sent cancel for', ids);
-    } catch (error) {
-      console.error('Failed to send cancel:', error);
-    }
+  for (const [backend, ids] of byBackend) {
+    ids.forEach(id => {
+      pendingRequests.delete(id);
+      streamingSessions.delete(id);
+    });
+    backend.cancel(ids);
   }
 }
 
@@ -462,14 +391,20 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.url) openReader(tabId, request.url);
     return;
   } else if (request.action === 'readText') {
-    if (!isConnected || !socket) {
+    const backend = activeBackend();
+    if (backend === browserBackend) chrome.storage.local.remove('voiceRemoved').catch(() => {});
+    // Automatic and the server isn't connected: look for it, so the next read can use it
+    if (engineLocation === 'auto' && backend !== serverBackend) serverBackend.start();
+    if (!backend.isReady()) {
       sendToTab(sender.tab.id, {
         action: 'showError',
-        message: 'Not connected to TTS server. Retrying...'
+        message: backend === serverBackend
+          ? 'The Reader Buddy server isn\'t running. Start it with ./start_streaming.sh in the backend folder, then press play again.'
+          : 'This browser can\'t run the built-in voice (it needs WebGPU). You can use the Reader Buddy local server instead.'
       });
       
       // Try to reconnect
-      initializeWebSocket();
+      backend.start();
       return;
     }
     
@@ -482,62 +417,57 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     // Store request info
     pendingRequests.set(requestId, {
       tabId: sender.tab.id,
+      backend: backend,
       timestamp: Date.now()
     });
     
     // Check if client wants streaming (default to true for better performance)
     const useStreaming = request.streaming !== false;
     
-    // Send TTS request via WebSocket
-    const message = {
-      type: 'tts',
-      text: request.text,
-      voice: request.voice || 'af_bella',
-      speed: request.speed || 1.0,
-      lang: request.lang || undefined,
-      requestId: requestId,
-      streaming: useStreaming
-    };
-    
-    try {
-      socket.send(JSON.stringify(message));
-      console.log(`TTS request sent (${useStreaming ? 'streaming' : 'non-streaming'}):`, requestId);
-    } catch (error) {
+    const failed = (error) => {
       console.error('Failed to send TTS request:', error);
       handleErrorResponse({
         requestId: requestId,
-        error: 'Failed to send request to server'
+        error: backend === serverBackend ? 'Failed to send request to server' : 'The built-in voice could not be started. Reload the extension and try again.'
       });
+    };
+    try {
+      // The server backend sends (or throws) right away; the built-in voice
+      // answers with a promise, because it may have to open its engine first
+      const sent = backend.tts({
+        text: request.text,
+        voice: request.voice || 'af_bella',
+        speed: request.speed || 1.0,
+        lang: request.lang || undefined,
+        requestId: requestId,
+        streaming: useStreaming
+      });
+      if (sent && typeof sent.then === 'function') sent.catch(failed);
+      console.log(`TTS request sent to ${backend.id} (${useStreaming ? 'streaming' : 'non-streaming'}):`, requestId);
+    } catch (error) {
+      failed(error);
     }
   } else if (request.action === 'getVoices') {
-    if (availableVoices) {
-      sendResponse({ voices: availableVoices });
-      return;
-    }
-    // Not fetched yet: ask the server, answer when it replies (or after 3 s)
-    let answered = false;
-    const answer = (voices) => {
-      if (answered) return;
-      answered = true;
-      sendResponse({ voices: voices || null });
-    };
-    voiceWaiters.push(answer);
-    setTimeout(() => answer(null), 3000);
-    if (isConnected && socket && socket.readyState === WebSocket.OPEN) {
-      try { socket.send(JSON.stringify({ type: 'get_voices' })); } catch {}
-    }
+    // The backend's voice list (null if it can't say within a few seconds)
+    activeBackend().getVoices().then(voices => sendResponse({ voices: voices || null }));
     return true; // respond asynchronously
   } else if (request.action === 'checkBackend') {
-    // Check backend health
-    fetch(`${BACKEND_URL}/health`)
-      .then(response => response.json())
-      .then(data => {
-        sendResponse({ status: 'ok', data: data, wsConnected: isConnected });
-      })
-      .catch(error => {
-        sendResponse({ status: 'error', error: error.message, wsConnected: isConnected });
-      });
+    // Is the voice backend ready? (popup and widget)
+    const backend = activeBackend();
+    backend.status().then(result => {
+      sendResponse({ ...result, backend: backend.id, ready: backend.isReady(), engineLocation });
+    });
     return true; // Keep message channel open for async response
+  } else if (request.action === 'prepareEngine') {
+    chrome.storage.local.remove('voiceRemoved').catch(() => {});
+    // Options page: download / start the built-in voice now
+    browserBackend.prepare();
+  } else if (request.action === 'unloadEngine') {
+    // Settings removed the voice's files: don't download them again by ourselves
+    chrome.storage.local.set({ voiceRemoved: true }).catch(() => {});
+    // Options page: stop the built-in voice so its downloaded files can be removed
+    browserBackend.unload().then(() => sendResponse({ ok: true }));
+    return true;
   } else if (request.action === 'stopReading') {
     // Content script already stopped its audio; cancel server-side work.
     // (No stopAudio echo back to the tab — that would loop.)
@@ -547,24 +477,57 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
 });
 
-// Initialize WebSocket on service worker start
-initializeWebSocket();
-
 // Keep service worker alive
 chrome.alarms.create('keepAlive', { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === 'keepAlive') {
-    // Send ping to keep WebSocket alive
-    if (isConnected && socket && socket.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type: 'ping' }));
-    } else if (!reconnectTimer) {
-      // Server was off for a while: connect by itself once it's started
-      reconnectAttempts = 0;
-      currentReconnectDelay = WS_RECONNECT_CONFIG.initialDelay;
-      initializeWebSocket();
-    }
-  }
+  if (alarm.name === 'keepAlive' && engineLocation !== 'browser') serverBackend.keepAlive();
 });
+
+// ---- Downloading the built-in voice before the first read ----
+// The download (about 330 MB) is the slow part of a first read, so it starts
+// as soon as the extension runs instead. Not when only the local server is used.
+
+// Where the engine's download code keeps the model; kept in step with
+// MODEL_ID and the dtype in js/engine/kokoro.js
+const VOICE_MODEL_CACHE = 'transformers-cache';
+const VOICE_MODEL_URL = 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped/resolve/main/onnx/model.onnx';
+
+const SERVER_CONNECT_GRACE_MS = 4000;
+
+async function voiceDownloaded() {
+  try {
+    if (!(await caches.has(VOICE_MODEL_CACHE))) return false;
+    return !!(await (await caches.open(VOICE_MODEL_CACHE)).match(VOICE_MODEL_URL));
+  } catch { return false; }
+}
+
+// evenIfDownloaded: also load an already downloaded voice (after install or
+// update). Otherwise only download a voice that isn't on this computer yet, so
+// waking the service worker doesn't load the model when nobody is reading.
+async function prepareBuiltInVoice(reason, { evenIfDownloaded = false } = {}) {
+  try {
+    const { engineLocation: saved, voiceRemoved } = await chrome.storage.local.get(['engineLocation', 'voiceRemoved']);
+    if (saved === 'server') return;
+    // Removed in Settings: wait until it is wanted again (play or "Download now")
+    if (voiceRemoved) return;
+    // Automatic: give the local server a moment to connect; while it is the
+    // one reading, the built-in voice isn't needed
+    if (saved !== 'browser') {
+      await new Promise(r => setTimeout(r, SERVER_CONNECT_GRACE_MS));
+      if (engineLocation !== 'browser' && serverBackend.isReady()) return;
+    }
+    if (!evenIfDownloaded && await voiceDownloaded()) return;
+    console.log(`Built-in voice: preparing it now (${reason})`);
+    browserBackend.prepare();
+  } catch (e) {
+    console.warn('Built-in voice: could not start preparing it:', e);
+  }
+}
+
+// Every time the service worker starts (including after the extension is
+// reloaded): make sure the voice is downloaded, whether or not Chrome sent
+// onInstalled
+prepareBuiltInVoice('service worker started');
 
 // Handle extension install/update
 chrome.runtime.onInstalled.addListener((details) => {
@@ -574,6 +537,9 @@ chrome.runtime.onInstalled.addListener((details) => {
     console.log('Reader Buddy updated!');
   }
   
+  // Install or update: download the voice and load it, so the first read starts quickly
+  if (details.reason === 'install' || details.reason === 'update') prepareBuiltInVoice(details.reason, { evenIfDownloaded: true });
+
   // Context menu items (removeAll first: they survive extension updates)
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
@@ -625,11 +591,13 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 
 // Export for debugging
 self.getConnectionStatus = () => ({
-  connected: isConnected,
+  engineLocation,
+  backend: activeBackend().id,
+  connected: activeBackend().isReady(),
   pendingRequests: pendingRequests.size,
   streamingSessions: streamingSessions.size
 });
-// Closing a tab cancels whatever the server was still generating for it
+// Closing a tab cancels whatever the backend was still generating for it
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (!changeInfo.url) return;
   if (isReaderUrl(changeInfo.url)) rememberReaderTab(tabId);

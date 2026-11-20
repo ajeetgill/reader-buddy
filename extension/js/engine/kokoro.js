@@ -44,6 +44,24 @@ const MAX_PHONEMES = 500;
 
 export class UnsupportedError extends Error {}
 
+// Harmless notices that chrome://extensions would list as errors:
+// - the download code warns when a file comes without a size header (it grows its buffer instead)
+// - ONNX Runtime says a few small shape steps run on the CPU (expected for this
+//   model). It prints through console.error, which it picks up when it loads,
+//   after this file has run.
+const QUIET = [/Unable to determine content-length/, /onnxruntime.*VerifyEachNodeIsAssignedToAnEp/];
+for (const level of ['warn', 'error']) {
+  const original = console[level].bind(console);
+  console[level] = (...args) => {
+    if (typeof args[0] === 'string' && QUIET.some(re => re.test(args[0]))) return;
+    original(...args);
+  };
+}
+
+// Where the download code keeps the model (see options.js, which removes it)
+const MODEL_CACHE = 'transformers-cache';
+const MODEL_FILE_URL = `https://huggingface.co/${MODEL_ID}/resolve/main/onnx/model.onnx`;
+
 export class KokoroEngine {
   constructor() {
     this.tts = null;
@@ -54,6 +72,15 @@ export class KokoroEngine {
   }
 
   get loaded() { return !!this.tts; }
+
+  // Is the model already on this computer? Loading it then reads it from the
+  // browser's cache, which still reports progress but isn't a download.
+  async isDownloaded() {
+    try {
+      if (!(await caches.has(MODEL_CACHE))) return false;
+      return !!(await (await caches.open(MODEL_CACHE)).match(MODEL_FILE_URL));
+    } catch { return false; }
+  }
 
   // Download (first time only) and start the model. onProgress({ loaded, total })
   // reports the download. Safe to call again: returns the same load.

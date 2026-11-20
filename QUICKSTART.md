@@ -10,7 +10,7 @@
 
 Select some text on a page and press play in the widget that appears. You can also right-click the selection → **Read with Reader Buddy**, or press **Alt+Shift+R**.
 
-The first time, the built-in voice (about 330 MB) is downloaded; the player shows the progress. After that it starts in a second or two.
+The built-in voice (about 330 MB) starts downloading as soon as the extension is installed. If you press play before it has finished, the player shows the progress. After that a read starts in a second or two.
 
 ## Things to try
 

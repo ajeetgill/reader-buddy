@@ -31,6 +31,26 @@ function concat(list) {
   return out;
 }
 
+// Audio can't start until the first piece is made, and a long first sentence
+// takes a second or more (the model runs about 6x faster than speech). Cut it
+// at a comma near its middle so the first piece is short; the rest follows
+// while that plays. Short sentences are left alone.
+export const FIRST_SENTENCE_SPLIT_WORDS = 14;
+export function splitFirstSentence(sentence) {
+  const words = sentence.split(/\s+/).filter(Boolean).length;
+  if (words < FIRST_SENTENCE_SPLIT_WORDS) return [sentence];
+  const mid = sentence.length / 2;
+  let cut = -1;
+  for (const m of sentence.matchAll(/[,;:—–]\s+/g)) {
+    const at = m.index + m[0].length;
+    const left = sentence.slice(0, at).split(/\s+/).filter(Boolean).length;
+    if (left < 4 || words - left < 4) continue;
+    if (cut < 0 || Math.abs(at - mid) < Math.abs(cut - mid)) cut = at;
+  }
+  if (cut < 0) return [sentence];
+  return [sentence.slice(0, cut).trim(), sentence.slice(cut).trim()];
+}
+
 // request: { requestId, text, voice, speed, lang }
 // engine:  { id, name, sampleRate, exactTimings, effectiveSpeed(speed), synthesize(sentence, voice, speed) }
 // send(message), isCancelled()
@@ -83,8 +103,13 @@ export async function streamRead(request, engine, send, isCancelled) {
       totalSamples += combined.length;
     };
 
-    for (const sentences of chunkPlan(text, request.lang)) {
+    let firstChunk = true;
+    for (let sentences of chunkPlan(text, request.lang)) {
       if (isCancelled()) break;
+      if (firstChunk) {
+        firstChunk = false;
+        if (sentences.length) sentences = [...splitFirstSentence(sentences[0]), ...sentences.slice(1)];
+      }
       let batchSamples = [];
       let batchWords = [];
       let batchSeconds = 0;

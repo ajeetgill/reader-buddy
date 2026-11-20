@@ -25,7 +25,7 @@ The voice runs inside your browser, on your own computer. There is no account an
 - 11 natural English voices, speeds from 0.5× to 4×
 - Word-by-word highlighting, seeking, pause and resume
 - Reads PDFs (including two-column papers), Word documents and text files
-- The first read downloads the voice (about 330 MB, once)
+- Downloads the voice once, right after you install it (about 330 MB)
 
 Needs a computer and browser with WebGPU.
 

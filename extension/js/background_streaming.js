@@ -485,6 +485,14 @@ chrome.runtime.onInstalled.addListener((details) => {
     console.log('Reader Buddy updated!');
   }
   
+  // Download the built-in voice now rather than on the first read (the
+  // download is the slow part). Not when only the local server is used.
+  if (details.reason === 'install' || details.reason === 'update') {
+    chrome.storage.local.get(['engineLocation']).then(({ engineLocation: saved }) => {
+      if (saved !== 'server') browserBackend.prepare();
+    }).catch(() => {});
+  }
+
   // Context menu items (removeAll first: they survive extension updates)
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({

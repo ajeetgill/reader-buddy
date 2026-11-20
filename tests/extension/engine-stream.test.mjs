@@ -1,5 +1,5 @@
 // Built-in voice: a read produces the same messages the local server sends.
-import { streamRead, pcm16Base64 } from '../../extension/js/engine/stream.js';
+import { streamRead, pcm16Base64, splitFirstSentence } from '../../extension/js/engine/stream.js';
 const ok = (cond) => cond ? 'OK  ' : 'FAIL';
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 console.error = () => {};   // the read logs the stand-in model's deliberate failures
@@ -65,3 +65,16 @@ sent = await run({ text: long }, fakeEngine({ failOn: 30 }));
 console.log(ok(sent.at(-1).type === 'stream_end' && !sent.some(m => m.type === 'error')), 'the model failing mid-read: that piece is skipped and the read goes on');
 sent = await run({ text: '' }, fakeEngine());
 console.log(ok(sent.length === 1 && sent[0].type === 'error' && sent[0].error === 'No text provided'), 'no text: an error, as from the server');
+
+// A long first sentence is cut at a comma so the first audio comes sooner; later ones are not
+{
+  const LONG = 'It was the best of times, it was the worst of times, it was the age of wisdom, it was the age of foolishness.';
+  console.log(ok(eq(splitFirstSentence('Hello world.'), ['Hello world.'])), 'a short first sentence is left whole');
+  console.log(ok(eq(splitFirstSentence('one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen.'), ['one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen.'])), 'a long sentence with no comma is left whole');
+  console.log(ok(eq(splitFirstSentence(LONG), ['It was the best of times, it was the worst of times,', 'it was the age of wisdom, it was the age of foolishness.'])), 'a long sentence is cut at the comma nearest its middle');
+  const said = [];
+  const sent2 = await run({ text: `${LONG} ${LONG}` }, fakeEngine({ onCall: (n, sentence) => said.push(sentence) }));
+  console.log(ok(said.length === 3 && said[2] === LONG), 'only the first sentence of a read is cut');
+  const spoken = sent2.filter(m => m.type === 'audio_chunk').flatMap(m => m.words.map(w => w.text)).join(' ');
+  console.log(ok(spoken === `${LONG} ${LONG}`), 'every word is still read, in order');
+}

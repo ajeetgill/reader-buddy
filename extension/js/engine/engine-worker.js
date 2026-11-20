@@ -40,9 +40,12 @@ async function ensureLoaded() {
   let lastReport = 0;
   if (status.state !== 'downloading' && status.state !== 'starting') setStatus({ state: 'starting', error: null });
   try {
+    // After the first time the files come from the browser's cache: the load
+    // still reports progress, but that is "starting", not "downloading"
+    const downloading = !(await kokoro.isDownloaded());
     await kokoro.load(({ loaded, total }) => {
+      if (!downloading) return;
       const now = Date.now();
-      // The files come from the browser's cache after the first time; only a real download is worth showing
       if (now - lastReport < 250 && loaded < total) return;
       lastReport = now;
       setStatus({ state: loaded < total ? 'downloading' : 'starting', loaded, total });

@@ -11,7 +11,7 @@ Reader Buddy reads text aloud on your own computer. It has no accounts, no analy
 
 ## The network requests it makes
 
-- **Downloading the voice, once.** The first time you use the built-in voice, the extension downloads the voice model (about 330 MB) and the voice you chose from Hugging Face (`huggingface.co`). Like any download, this shows Hugging Face your IP address. No text you read, and nothing about the pages you visit, is part of that request. The files are then kept in your browser and reused.
+- **Downloading the voice, once.** Right after the extension is installed (unless "Voice engine runs" is set to the local server only), it downloads the voice model (about 330 MB) and the voice you chose from Hugging Face (`huggingface.co`). Like any download, this shows Hugging Face your IP address. No text you read, and nothing about the pages you visit, is part of that request. The files are then kept in your browser and reused.
 - **Opening a file you asked it to read.** When you use "Read this page" on a PDF, the extension fetches that same PDF again from its own address, to read its text.
 - **Looking for the local server.** Unless you set "Voice engine runs" to "In the browser", the extension checks `localhost` on your computer to see whether the server is running.
 

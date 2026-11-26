@@ -31,7 +31,8 @@ const BROWSER_VOICES = [
 function createBrowserBackend(hooks) {
   let port = null;
   let opening = null;       // the offscreen document being created
-  const portWaiters = [];
+  const portWaiters = new Set();
+  const queuedReads = new Set();
   let engineStatus = { state: 'idle', loaded: 0, total: 0, error: null };
 
   chrome.runtime.onConnect.addListener((p) => {
@@ -48,9 +49,12 @@ function createBrowserBackend(hooks) {
     });
     p.onDisconnect.addListener(() => {
       void chrome.runtime.lastError;
-      if (port === p) port = null;
+      if (port !== p) return;
+      port = null;
+      hooks.onDisconnect?.();
     });
-    portWaiters.splice(0).forEach(fn => fn(p));
+    for (const ready of portWaiters) ready(p);
+    portWaiters.clear();
   });
 
   async function hasDocument() {
@@ -75,8 +79,12 @@ function createBrowserBackend(hooks) {
     await opening;
     if (port) return port;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('The voice engine did not start')), 15000);
-      portWaiters.push((p) => { clearTimeout(timer); resolve(p); });
+      const ready = (p) => { clearTimeout(timer); resolve(p); };
+      const timer = setTimeout(() => {
+        portWaiters.delete(ready);
+        reject(new Error('The voice engine did not start'));
+      }, 15000);
+      portWaiters.add(ready);
     });
   }
 
@@ -98,11 +106,21 @@ function createBrowserBackend(hooks) {
     isReady() { return engineStatus.state !== 'unsupported'; },
 
     // Send a read request; rejects if the engine can't be reached
-    tts(request) { return post({ type: 'tts', ...request }); },
+    async tts(request) {
+      const { requestId } = request;
+      queuedReads.add(requestId);
+      try {
+        const connectedPort = await enginePort();
+        if (queuedReads.delete(requestId)) connectedPort.postMessage({ type: 'tts', ...request });
+      } finally {
+        queuedReads.delete(requestId);
+      }
+    },
 
     cancel(requestIds) {
-      if (!requestIds.length || !port) return;   // no engine running: nothing to cancel
-      try { port.postMessage({ type: 'cancel', requestIds }); } catch {}
+      const sentIds = requestIds.filter(id => !queuedReads.delete(id));
+      if (!sentIds.length || !port) return;
+      try { port.postMessage({ type: 'cancel', requestIds: sentIds }); } catch {}
     },
 
     getVoices() { return Promise.resolve(BROWSER_VOICES); },
@@ -112,8 +130,10 @@ function createBrowserBackend(hooks) {
 
     // Close the engine and free the model (the next read starts it again)
     async unload() {
-      try { if (await hasDocument()) await chrome.offscreen.closeDocument(); } catch {}
+      queuedReads.clear();
       port = null;
+      hooks.onDisconnect?.();
+      try { if (await hasDocument()) await chrome.offscreen.closeDocument(); } catch {}
       engineStatus = { state: 'idle', loaded: 0, total: 0, error: null };
       if (hooks.onEngineStatus) hooks.onEngineStatus(engineStatus);
     },

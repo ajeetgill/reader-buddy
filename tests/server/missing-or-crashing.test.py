@@ -8,7 +8,7 @@ if mode == 'missing':
     import importlib.util
     real = importlib.util.find_spec
     importlib.util.find_spec = lambda name, *a, **k: None if name == 'supertonic' else real(name, *a, **k)
-import server_streaming as srv, engines
+import server_streaming as srv
 srv.LAST_ENGINE_FILE = os.path.join(tempfile.mkdtemp(), '.last_engine')  # never touch the real one
 
 srv.app.run = lambda *a, **k: None

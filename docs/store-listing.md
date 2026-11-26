@@ -1,33 +1,31 @@
-# Chrome Web Store: what the listing needs
+# Reader Buddy Chrome Web Store listing
 
-A checklist and draft text for publishing. Nothing here is submitted automatically.
+Submission copy and publisher checklist.
 
-## Before uploading
+## Before submitting
 
-- [ ] Decide who publishes (the developer account that will own the listing; one-time $5 registration).
-- [ ] Host the privacy policy (`docs/privacy.md`) at a public address and fill in its contact line.
-- [ ] Listen to all 11 voices with the built-in voice and compare a few sentences with the local server (the two use different pronunciation dictionaries, so some words differ).
-- [ ] Run the "Before any release" list in `NEXT_STEPS.md`.
-- [ ] Licensing: the built-in voice bundles eSpeak NG (inside the phonemizer in `extension/lib/tts/kokoro-engine.mjs`), which is GPL-3.0-or-later. Distributing the extension means meeting the GPL's terms for it. Confirm the project's own license is compatible and add a `LICENSE` file to the repository; see `extension/lib/tts/VERSION` for every bundled library.
-- [ ] Build the upload: `tools/package-extension.sh` writes `reader-buddy-<version>.zip`.
+- Record the publisher account and approve the project's license and the source distribution arrangement in [the dependency review](release-licensing.md).
+- Publish [the privacy policy](privacy.md) through GitHub Pages. Verify `https://ajeetgill.github.io/reader-buddy/privacy.html` and the contact link while signed out. Enter the verified policy URL in the store dashboard.
+- Record the candidate ZIP, its SHA-256, strict test results, and platform and listening evidence from [the release checklist](../NEXT_STEPS.md#before-any-release).
+- Complete the dashboard's single-purpose statement, permission justifications, and privacy disclosures using the tested build.
 
-## Listing text (draft)
+## Listing copy
 
-**Summary (132 characters max):** Reads web pages, PDFs and documents aloud with natural voices that run on your own computer. Nothing you read is sent anywhere.
+**Summary (132 characters max):** Read web pages, PDFs, and documents aloud with natural voices that run on your own device.
 
 **Description:**
 
 Reader Buddy reads any text you select, whole articles, PDFs and Word documents aloud, and highlights each word as it is spoken.
 
-The voice runs inside your browser, on your own computer. There is no account and no subscription, and the text you read is never uploaded.
+The built-in voice runs inside Chrome on your own device. The optional Reader Buddy local server also runs on your device. Reader Buddy has no account and no subscription, and reading text is processed locally.
 
 - Select text and press play, or read a whole article with one click
 - 11 natural English voices, speeds from 0.5× to 4×
 - Word-by-word highlighting, seeking, pause and resume
 - Reads PDFs (including two-column papers), Word documents and text files
-- Downloads the voice once, right after you install it (about 330 MB)
+- Downloads the built-in model once (about 330 MB) and caches individual voices as you use them
 
-Needs a computer and browser with WebGPU.
+The built-in voice requires a browser and device with WebGPU. The optional server is available for macOS and Linux.
 
 ## Permission justifications (the review form asks for each)
 
@@ -43,4 +41,6 @@ Needs a computer and browser with WebGPU.
 
 **Remote code:** none. The model files downloaded from Hugging Face are data (weights and voice vectors), not code. The bundled Transformers.js contains a default address for loading its WebAssembly from a CDN; the extension overrides it with its own bundled copy and never uses it. Say so if the reviewer asks.
 
-**Data use disclosures:** no user data is collected or transmitted. Website content is processed locally only.
+**Single purpose** — Read user-selected webpage text and documents aloud and highlight words in sync with the speech.
+
+**Data handling** — The extension processes website and document content locally, stores preferences and replay audio in Chrome, and sends reading text to the optional server only on the same device. When the user opens an online PDF, the extension fetches it from the PDF host. Model and per-voice downloads go to Hugging Face and its download hosts. See the linked privacy policy for details.

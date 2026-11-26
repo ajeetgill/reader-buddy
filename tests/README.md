@@ -26,6 +26,14 @@ The server tests use `backend/venv`, and need ports 8000 and 8001 free, so stop 
 pip install playwright && playwright install chromium
 ```
 
+## Release verification
+
+Run `npm run test:release` here to require the extension, PDF, server and Chromium
+groups. The command fails if a group is skipped. Install the backend dependencies
+and Playwright's Chromium first, and leave localhost ports 8000, 8001 and 8123
+free. Set `READER_BUDDY_BROWSER_PYTHON` to the Python executable with Playwright
+installed if it differs from `python3`.
+
 ## Test files
 
 `fixtures/` holds the sample PDFs and Word document. They're made by the scripts in `fixtures/make/` (they need `reportlab`), so they can be regenerated or extended.

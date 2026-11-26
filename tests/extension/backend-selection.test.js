@@ -6,7 +6,7 @@ const EXT = require('path').join(__dirname, '../../extension/js/') + '';
 const ok = c => c ? 'OK  ' : 'FAIL';
 const tick = (ms = 5) => new Promise(r => setTimeout(r, ms));
 
-function boot({ engineLocation, serverUp, stored = {} }) {
+function boot({ engineLocation, serverUp, stored = {}, engineDelay = 0, startupGrace = 4000 }) {
   const w = { tabs: [], sockets: [], enginePosts: [], documents: 0, closed: 0, serverUp, stored: { ...stored } };
   const ev = (set) => ({ addListener: set });
   let onMessage, onStorage, onConnect, onRemoved;
@@ -21,7 +21,7 @@ function boot({ engineLocation, serverUp, stored = {} }) {
     runtime: { getURL: p => 'chrome-extension://abc/' + p, onMessage: ev(f => onMessage = f), onInstalled: ev(() => {}), onConnect: ev(f => onConnect = f),
       sendMessage: () => Promise.resolve(), lastError: null,
       getContexts: () => Promise.resolve(w.documents ? [{}] : []) },
-    offscreen: { createDocument: () => { w.documents++; setTimeout(openEngine, 0); return Promise.resolve(); }, closeDocument: () => { w.documents = 0; w.closed++; return Promise.resolve(); } },
+    offscreen: { createDocument: () => { w.documents++; setTimeout(openEngine, engineDelay); return Promise.resolve(); }, closeDocument: () => { w.documents = 0; w.closed++; return Promise.resolve(); } },
     tabs: { sendMessage: (id, m) => { w.tabs.push([id, m]); return Promise.resolve(); }, query: (q, cb) => cb([{ id: 1, url: 'https://news.example/a' }]),
       create: () => Promise.resolve({ id: 99 }), get: (id) => Promise.resolve({ id, index: 0, windowId: 1 }),
       onUpdated: ev(() => {}), onRemoved: ev(f => onRemoved = f) },
@@ -36,21 +36,25 @@ function boot({ engineLocation, serverUp, stored = {} }) {
   class WS { constructor() { w.sockets.push(this); this.readyState = 1; this.sent = []; setTimeout(() => this.onopen && this.onopen(), 0); }
     send(m) { this.sent.push(JSON.parse(m)); } close() {} }
   WS.OPEN = 1; WS.CONNECTING = 0;
-  const ctx = { chrome, WebSocket: WS, console: { log() {}, error() {}, warn() {} }, setTimeout, clearTimeout, setInterval, clearInterval,
+  const ctx = { chrome, WebSocket: WS, console: { log() {}, error() {}, warn() {} }, setTimeout: (fn, ms) => setTimeout(fn, ms === 4000 ? startupGrace : ms), clearTimeout, setInterval, clearInterval,
     fetch: () => { w.healthChecks = (w.healthChecks || 0) + 1; return w.serverUp ? Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'ok' }) }) : Promise.reject(new Error('refused')); },
     AbortController, self: {} };
   vm.createContext(ctx);
   ctx.importScripts = (...files) => files.forEach(f => vm.runInContext(fs.readFileSync(EXT + f, 'utf8'), ctx, { filename: f }));
   vm.runInContext(fs.readFileSync(EXT + 'background_streaming.js', 'utf8'), ctx);
-  w.read = (tabId, text = 'Hello.') => onMessage({ action: 'readText', text, voice: 'af_bella', speed: 1 }, { tab: { id: tabId }, url: 'https://news.example/a' }, () => {});
+  let nextRead = 0;
+  w.read = (tabId, text = 'Hello.') => onMessage({ action: 'readText', requestId: `read-${++nextRead}`, text, voice: 'af_bella', speed: 1 }, { tab: { id: tabId }, url: 'https://news.example/a' }, () => {});
   w.stop = (tabId) => onMessage({ action: 'stopReading' }, { tab: { id: tabId }, url: 'https://news.example/a' }, () => {});
   w.ask = (action) => new Promise(res => { if (onMessage({ action }, { tab: { id: 1 } }, res) !== true) res(undefined); });
-  w.set = (value) => onStorage({ engineLocation: { newValue: value } }, 'local');
+  w.set = (value) => {
+    w.stored.engineLocation = value;
+    onStorage({ engineLocation: { newValue: value } }, 'local');
+  };
   w.closeTab = (id) => onRemoved(id);
   w.socket = () => w.sockets.at(-1);
   w.serverTts = () => w.sockets.flatMap(s => s.sent).filter(m => m.type === 'tts');
   w.engineTts = () => w.enginePosts.filter(m => m.type === 'tts');
-  w.errors = () => w.tabs.filter(([, m]) => m.action === 'showError').map(([id, m]) => [id, m.message]);
+  w.errors = () => w.tabs.filter(([, m]) => m.action === 'readFailed').map(([id, m]) => [id, m.message]);
   return w;
 }
 
@@ -87,11 +91,16 @@ function boot({ engineLocation, serverUp, stored = {} }) {
   console.log(ok(st.backend === 'browser' && st.status === 'ok' && st.engine.state === 'idle'), 'status says the built-in voice is in use');
   v = await w.ask('getVoices');
   console.log(ok(v.voices.length === 11 && v.voices[0].id === 'af_bella' && v.voices.every(x => x.engine === 'kokoro')), 'the built-in voice offers the same 11 Kokoro voices');
+  w.engineSays({ type: 'engine_status', state: 'downloading', loaded: 50, total: 200 });
+  console.log(ok(w.tabs.some(([id, m]) => id === 1 && m.action === 'engineStatus'
+    && m.requestId === e[0].requestId && m.state === 'downloading' && m.loaded === 50)),
+    'download progress is addressed to the waiting browser read');
+  w.tabs.length = 0;
   w.engineSays({ type: 'stream_start', requestId: e[0].requestId, sampleRate: 24000, timing: 'exact', wordTimings: true });
   w.engineSays({ type: 'audio_chunk', requestId: e[0].requestId, chunk: 'AA==', chunkIndex: 0, samples: 1, words: [{ text: 'First.', start: 0, end: 1 }] });
-  console.log(ok(w.tabs.filter(([id]) => id === 1).map(([, m]) => m.action).join() === 'streamStart,audioChunk'), 'its audio reaches the tab the same way the server\'s does');
-  w.engineSays({ type: 'engine_status', state: 'downloading', loaded: 50, total: 200 });
-  console.log(ok(w.tabs.some(([, m]) => m.action === 'engineStatus' && m.state === 'downloading' && m.loaded === 50)), 'download progress is passed to the tabs');
+  w.engineSays({ type: 'engine_status', state: 'downloading', loaded: 60, total: 200 });
+  console.log(ok(w.tabs.filter(([id]) => id === 1).map(([, m]) => m.action).join() === 'streamStart,audioChunk'),
+    'once streaming begins, only stream events reach that read');
   w.read(1, 'Second.'); await tick(20);
   const cancel = w.enginePosts.find(m => m.type === 'cancel');
   console.log(ok(cancel && cancel.requestIds.join() === e[0].requestId && w.documents === 1), 'a new read in the same tab cancels the old one in the engine (one engine, reused)');
@@ -151,5 +160,19 @@ function boot({ engineLocation, serverUp, stored = {} }) {
   console.log(ok(!('voiceRemoved' in w.stored)), '"Download now" in Settings does the same');
   w = boot({ engineLocation: 'server', serverUp: false }); await tick(30);
   console.log(ok(w.documents === 0 && !w.enginePosts.length), '"Local server": the built-in voice is never downloaded');
+  w = boot({ engineLocation: 'browser', serverUp: false, stored: { voiceRemoved: true }, engineDelay: 40 });
+  await tick(5);
+  w.read(1, 'Stopped before connect.'); await tick(5);
+  w.stop(1);
+  w.read(2, 'Closed before connect.'); await tick(5);
+  w.closeTab(2);
+  w.read(3, 'Replaced before connect.'); await tick(5);
+  w.read(3, 'Replacement.'); await tick(60);
+  console.log(ok(w.engineTts().map(m => m.text).join() === 'Replacement.' &&
+    !w.enginePosts.some(m => m.type === 'cancel')), 'only the surviving request is sent after the engine connects');
+
+  w = boot({ serverUp: false, startupGrace: 40 });
+  await tick(5); w.set('server'); await tick(60);
+  console.log(ok(w.documents === 0), 'choosing Local server during automatic startup prevents the browser download');
   process.exit(0);
 })();

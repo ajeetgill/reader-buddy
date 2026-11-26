@@ -4,6 +4,7 @@
 
 let chunkQueue = [];
 let chunkQueueIndex = 0;
+let activeReadId = null;
 let currentChunkText = null; // text of the chunk being read (selectedTextCache stays the full selection)
 
 // ---- Formatting & progress helpers ----
@@ -315,8 +316,11 @@ function seekStreaming(position) {
 
 // Tell the background worker to cancel this tab's server-side synthesis.
 function notifyBackendStop() {
+  const requestId = activeReadId;
+  activeReadId = null;
+  if (!requestId) return;
   try {
-    chrome.runtime.sendMessage({ action: 'stopReading' }, () => {
+    chrome.runtime.sendMessage({ action: 'stopReading', requestId }, () => {
       void chrome.runtime.lastError; // ignore "no receiver" / invalidated context
     });
   } catch {
@@ -358,6 +362,7 @@ function stopAudio() {
   chunkQueue = [];
   chunkQueueIndex = 0;
   stopAudioOnly();
+  hideStatus();
   if (visualFeedbackManager) visualFeedbackManager.hideProgressBar();
   cleanupHighlighting();
 }
@@ -478,7 +483,10 @@ function onChunkEnded() {
   if (chunkQueueIndex < chunkQueue.length - 1) {
     chunkQueueIndex++;
     currentChunkText = chunkQueue[chunkQueueIndex];
-    setTimeout(() => _playText(chunkQueue[chunkQueueIndex]), 300);
+    const queued = chunkQueue;
+    setTimeout(() => {
+      if (chunkQueue === queued) _playText(chunkQueue[chunkQueueIndex]);
+    }, 300);
   } else {
     chunkQueue = [];
     chunkQueueIndex = 0;
@@ -491,19 +499,19 @@ function onChunkEnded() {
 
 // Internal: send a single text blob to the backend (checks cache first).
 function _abortPlayback(message) {
+  stopAudio();
   showError(message);
-  hideStatus();
-  setAudioState(AudioState.STOPPED);
-  cleanupHighlighting();
-  chunkQueue = [];
-  chunkQueueIndex = 0;
 }
 
 async function _playText(text) {
+  // Also guards the asynchronous cache lookup when the user stops or starts over.
+  const requestId = crypto.getRandomValues(new Uint32Array(4)).join('-');
+  activeReadId = requestId;
   if (readTimeline) readTimeline.startPart(chunkQueueIndex);
   if (audioCache) {
     try {
       const cachedData = await audioCache.get(text, currentVoice, currentSpeed);
+      if (activeReadId !== requestId) return;
       const cacheHasWords = cachedData && Array.isArray(cachedData.metadata?.chunkWords);
       if (cachedData && usingWordSync() && !cacheHasWords) {
         console.log('[Reader Buddy] Cached audio has no word timings — regenerating');
@@ -517,6 +525,7 @@ async function _playText(text) {
     }
   }
 
+  if (activeReadId !== requestId) return;
   setAudioState(AudioState.LOADING);
   const status = chunkQueue.length > 1
     ? `Chunk ${chunkQueueIndex + 1} of ${chunkQueue.length}...`
@@ -526,13 +535,14 @@ async function _playText(text) {
   try {
     chrome.runtime.sendMessage({
       action: 'readText',
+      requestId,
       text,
       voice: currentVoice,
       speed: currentSpeed,
       lang: pageLanguage(),
       streaming: true
     }, () => {
-      if (chrome.runtime.lastError && audioState !== AudioState.PLAYING) {
+      if (chrome.runtime.lastError && activeReadId === requestId && audioState !== AudioState.PLAYING) {
         const msg = chrome.runtime.lastError.message || '';
         if (msg.includes('Extension context invalidated') || msg.includes('Could not establish connection')) {
           _abortPlayback('Extension was updated — please reload this page to continue.');
@@ -695,12 +705,15 @@ function handleStreamStart(data) {
 
   if (usingWordSync()) wordSync.beginStream(streamingPlayer);
 
+  const hideStartingStatus = () => {
+    if (activeReadId === data.requestId) hideStatus();
+  };
   if (data.effectiveSpeed && data.speed && data.effectiveSpeed < data.speed) {
     showStatus(`${data.engineName || 'This voice'} goes up to ${data.effectiveSpeed}× — playing at that speed`);
-    setTimeout(hideStatus, 3500);
+    setTimeout(hideStartingStatus, 3500);
   } else {
     showStatus('Starting...');
-    setTimeout(hideStatus, 1000);
+    setTimeout(hideStartingStatus, 1000);
   }
   updatePlayPauseButton();
 }
@@ -745,6 +758,7 @@ function handleAudioChunk(data) {
 }
 
 function handleStreamEnd(data) {
+  hideStatus();
   console.log('[Reader Buddy] Stream ended:', data);
   isStreamingMode = false;
   if (streamingPlayer) streamingPlayer.endStreaming();

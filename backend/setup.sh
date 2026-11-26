@@ -1,54 +1,36 @@
 #!/bin/bash
+set -e
+cd "$(dirname "$0")"
 
-echo "Setting up Reader Buddy backend..."
-
-# Create virtual environment
-echo "Creating Python virtual environment..."
-python3 -m venv venv
-
-# Activate virtual environment
-echo "Activating virtual environment..."
-source venv/bin/activate
-
-# Upgrade pip
-echo "Upgrading pip..."
-pip install --upgrade pip
-
-# Install system dependencies
-echo "Checking system dependencies..."
-if [[ "$OSTYPE" == "darwin"* ]]; then
-    # macOS
-    if ! command -v brew &> /dev/null; then
-        echo "Homebrew not found. Please install Homebrew first."
-        echo "Visit: https://brew.sh"
+if [[ "$OSTYPE" == darwin* ]]; then
+    exec ./setup_macos.sh
+fi
+if ! command -v python3.12 >/dev/null; then
+    echo "Python 3.12 is required. Install it and its venv support, then run setup again." >&2
+    exit 1
+fi
+if ! command -v espeak-ng >/dev/null; then
+    if ! command -v apt-get >/dev/null; then
+        echo "Install espeak-ng with your package manager, then run setup again." >&2
         exit 1
     fi
-    
-    # Install espeak-ng if not present
-    if ! command -v espeak-ng &> /dev/null; then
-        echo "Installing espeak-ng..."
-        brew install espeak-ng
+    apt=(apt-get)
+    if [[ "$EUID" != 0 ]]; then
+        apt=(sudo apt-get)
     fi
-elif [[ "$OSTYPE" == "linux-gnu"* ]]; then
-    # Linux
-    if ! command -v espeak-ng &> /dev/null; then
-        echo "Installing espeak-ng..."
-        sudo apt-get update
-        sudo apt-get install -y espeak-ng
-    fi
+    "${apt[@]}" update
+    "${apt[@]}" install -y espeak-ng
 fi
 
-# Install Python dependencies
-echo "Installing Python dependencies..."
-pip install -r requirements.txt --index-url https://download.pytorch.org/whl/cpu
+echo "Setting up Reader Buddy backend..."
+python3.12 -m venv venv
+venv/bin/python -m pip install --upgrade pip
+venv/bin/python -m pip install 'torch>=2.0.0' --index-url https://download.pytorch.org/whl/cpu
+venv/bin/python -m pip install -r requirements.txt --index-url https://pypi.org/simple
+venv/bin/python -m pip check
+venv/bin/python -c 'import flask, flask_cors, kokoro, numpy, pysbd, soundfile, torch, websockets'
 
-echo ""
 echo "Setup complete!"
-echo ""
-echo "To start the server:"
-echo "  ./start_streaming.sh"
-echo ""
-echo "To have it start by itself when you log in:"
-echo "  ./autostart_linux.sh install"
-echo ""
-echo "The first read downloads the voice model (~330 MB)."
+echo "Start the server with ./start_streaming.sh."
+echo "To start at login, run ./autostart_linux.sh install."
+echo "The first read downloads the voice model."

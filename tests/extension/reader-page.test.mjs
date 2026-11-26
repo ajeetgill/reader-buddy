@@ -140,6 +140,55 @@ w.eval('stopAudio()');
 await R.openBuffer('song.mp3', 'audio/mpeg', new w.Uint8Array([1, 2, 3, 4, 5]).buffer);
 console.log(ok(/isn't supported/.test(d.getElementById('reader-status').textContent) && !d.getElementById('drop-zone').hidden), 'unsupported file: clear message, drop zone shown again');
 
+// An image-only PDF still renders its pages but cannot be read, even on autoplay.
+const realGetDocument = w.__pdfjs.getDocument;
+w.__pdfjs.getDocument = () => ({ promise: Promise.resolve({
+  numPages: 1,
+  getMetadata: async () => ({}),
+  getPage: async () => ({
+    getViewport: ({ scale }) => ({ width: 600 * scale, height: 800 * scale }),
+    getTextContent: async () => ({ items: [] }),
+  }),
+}) });
+const previousRead = lastRead();
+await R.openBuffer('scan.pdf', 'application/pdf', buf(FIX + 'paper.pdf'), { autoplay: true });
+console.log(ok(d.querySelectorAll('.rb-pdf-page').length === 1 &&
+  d.getElementById('play-doc').disabled && !d.getElementById('reader-status').hidden &&
+  /no text to read/.test(d.getElementById('reader-status').textContent) && lastRead() === previousRead),
+'image-only PDF remains visible without playback or autoplay');
+w.__pdfjs.getDocument = realGetDocument;
+
+const realConvertToHtml = w.mammoth.convertToHtml;
+for (const rejectOld of [false, true]) {
+  let finishOld;
+  w.mammoth.convertToHtml = () => new Promise((resolve, reject) => {
+    finishOld = () => rejectOld ? reject(new Error('Old conversion failed')) : resolve({ value: '<p>Old Word text.</p>' });
+  });
+  const oldOpen = R.openBuffer('old.docx', '', buf(FIX + 'notes.docx'));
+  await R.openBuffer('new.txt', 'text/plain', new w.TextEncoder().encode('Only the new file.').buffer);
+  finishOld();
+  await oldOpen;
+  console.log(ok(d.title.startsWith('new.txt') && d.getElementById('doc').textContent === 'Only the new file.' &&
+    !d.getElementById('play-doc').disabled && d.getElementById('reader-status').hidden),
+  `a superseded Word conversion cannot change the current file when it ${rejectOld ? 'fails' : 'succeeds'}`);
+}
+w.mammoth.convertToHtml = realConvertToHtml;
+
+let finishOldFile;
+const oldFile = new Promise(resolve => { finishOldFile = resolve; });
+const drop = (name, bytes) => {
+  const event = new w.Event('drop', { cancelable: true });
+  event.dataTransfer = { files: [{ name, type: 'text/plain', arrayBuffer: () => bytes }] };
+  w.dispatchEvent(event);
+};
+drop('slow.txt', oldFile);
+drop('fast.txt', Promise.resolve(new w.TextEncoder().encode('Latest drop.').buffer));
+await new Promise(resolve => setTimeout(resolve, 0));
+finishOldFile(new w.TextEncoder().encode('Earlier drop.').buffer);
+await new Promise(resolve => setTimeout(resolve, 0));
+console.log(ok(d.title.startsWith('fast.txt') && d.getElementById('doc').textContent === 'Latest drop.'),
+  'drop ordering is decided before local file bytes arrive');
+
 // ---- Message guard on the reader page
 w.eval('window.lastErr = null; showError = (m) => { window.lastErr = m; }');
 deliver({ action: 'showError', message: 'from another tab' });

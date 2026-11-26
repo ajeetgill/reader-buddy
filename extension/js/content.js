@@ -42,17 +42,7 @@ let currentPlayingContainer = null;
 let isStreamingMode = false;
 let isBackendConnected = false;
 
-let userPreferences = {
-  speed: 1.0,
-  voice: 'af_bella',
-  volume: 1.0,
-  theme: 'auto',
-  position: null,
-  crossfadingEnabled: true,
-  initialPlaybackDelay: 0,
-  continueAfterSelection: false,
-  prefsVersion: 2
-};
+let userPreferences = ReaderBuddyPrefs.migrate();
 
 // Stored as its own key so widget preference saves never overwrite it.
 let extensionEnabled = true;
@@ -63,15 +53,11 @@ async function loadPreferences() {
   try {
     const stored = await chrome.storage.local.get(['readerBuddyPrefs', 'readerBuddyEnabled']);
     if (stored.readerBuddyPrefs) {
-      const saved = { ...stored.readerBuddyPrefs };
-      // v2: the start delay default went from 500 ms to none (audio now starts
-      // after the first sentence). Only change it if it was never customised.
-      if ((saved.prefsVersion || 1) < 2) {
-        if (saved.initialPlaybackDelay === 500) saved.initialPlaybackDelay = 0;
-        saved.prefsVersion = 2;
-        chrome.storage.local.set({ readerBuddyPrefs: { ...userPreferences, ...saved } }).catch(() => {});
+      const saved = stored.readerBuddyPrefs;
+      userPreferences = ReaderBuddyPrefs.migrate(saved);
+      if ((saved.prefsVersion || 1) < ReaderBuddyPrefs.version) {
+        chrome.storage.local.set({ readerBuddyPrefs: userPreferences }).catch(() => {});
       }
-      userPreferences = { ...userPreferences, ...saved };
       currentSpeed = userPreferences.speed;
       currentVoice = userPreferences.voice;
       currentVolume = userPreferences.volume;
@@ -301,10 +287,30 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.readerTabId !== '*' && request.readerTabId !== readerTabId) return; // another reader tab
   }
   switch (request.action) {
-    case 'streamStart':       handleStreamStart(request);  break;
-    case 'audioChunk':        handleAudioChunk(request);   break;
-    case 'streamEnd':         handleStreamEnd(request);    break;
-    case 'playAudio':         playAudio(request.audioUrl); break;
+    case 'streamStart':
+      if (request.requestId === activeReadId) handleStreamStart(request);
+      break;
+    case 'audioChunk':
+      if (request.requestId === activeReadId) handleAudioChunk(request);
+      break;
+    case 'streamEnd':
+      if (request.requestId === activeReadId) {
+        activeReadId = null;
+        handleStreamEnd(request);
+      }
+      break;
+    case 'playAudio':
+      if (request.requestId === activeReadId) {
+        activeReadId = null;
+        playAudio(request.audioUrl);
+      }
+      break;
+    case 'readFailed':
+      if (request.requestId === activeReadId) {
+        activeReadId = null;
+        _abortPlayback(request.message);
+      }
+      break;
     case 'stopAudio':         stopAudio();                 break;
     case 'showError':         showError(request.message);  break;
     case 'getSelectedText': {
@@ -346,13 +352,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     // extension is turned off
     case 'connectionStatus':
       updateConnectionStatus(request.connected, request.backend);
-      if (!request.connected && extensionEnabled && floatingWidget) {
-        showError('Lost connection to the Reader Buddy server. Check that it\'s still running.');
-      }
       break;
     // The built-in voice is downloading or starting: say so while a read is waiting for it
     case 'engineStatus':
-      if (!extensionEnabled || !floatingWidget || audioState !== AudioState.LOADING) break;
+      if (request.requestId !== activeReadId || !extensionEnabled || !floatingWidget ||
+          audioState !== AudioState.LOADING) break;
       if (request.state === 'downloading') {
         const pct = request.total ? ` ${Math.floor(100 * request.loaded / request.total)}%` : '';
         showStatus(`Downloading the voice (first time only)${pct}`);
@@ -364,9 +368,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       break;
     case 'connectionFailed':
       updateConnectionStatus(false);
-      if (request.maxAttemptsReached && extensionEnabled && floatingWidget) {
-        showError('The Reader Buddy server isn\'t running. Start it with ./start_streaming.sh in the backend folder.');
-      }
       break;
   }
 });

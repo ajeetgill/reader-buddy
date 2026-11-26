@@ -4,7 +4,8 @@
   "description": "Regression tests for Reader Buddy (extension, PDF layout, server, real browser)",
   "scripts": {
     "test": "node run-all.mjs",
-    "test:browser": "node run-all.mjs --browser"
+    "test:browser": "node run-all.mjs --browser",
+    "test:release": "node run-all.mjs --release"
   },
   "devDependencies": {
     "jsdom": "^24.1.3",

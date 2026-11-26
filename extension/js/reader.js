@@ -56,32 +56,44 @@ function kindOf(name, mime, bytes) {
   return null;
 }
 
-async function openBuffer(name, mime, buffer, { autoplay = false } = {}) {
+function beginOpen() {
   const token = ++loadToken;
   resetDocument();
   dropZone.hidden = true;
+  setStatus('Opening…');
+  return token;
+}
+
+function failOpen(token, message) {
+  if (token !== loadToken) return;
+  setStatus(message, true);
+  dropZone.hidden = false;
+}
+
+async function openBuffer(name, mime, buffer, { autoplay = false } = {}, token = beginOpen()) {
+  if (token !== loadToken) return;
   nameEl.textContent = name || '';
   document.title = name ? `${name} — Reader Buddy` : 'Reader Buddy';
   const bytes = new Uint8Array(buffer);
   const kind = kindOf(name, mime, bytes);
+  let hasText = true;
   try {
-    if (kind === 'pdf') await renderPdf(bytes, token);
-    else if (kind === 'docx') await renderDocx(buffer);
+    if (kind === 'pdf') hasText = await renderPdf(bytes, token);
+    else if (kind === 'docx') await renderDocx(buffer, token);
     else if (kind === 'text') renderText(new TextDecoder().decode(bytes));
     else throw new Error('This file type isn\'t supported yet. Reader Buddy can open PDF, Word (.docx) and text files.');
   } catch (e) {
     if (token !== loadToken) return;
     console.error('[Reader] Failed to open file:', e);
-    setStatus(e.message || 'Couldn\'t open this file.', true);
-    dropZone.hidden = false;
+    failOpen(token, e.message || 'Couldn\'t open this file.');
     return;
   }
   if (token !== loadToken) return;
   window.ReaderBuddyDocument.kind = kind;
   docEl.hidden = false;
-  playBtn.disabled = false;
-  setStatus('');
-  if (autoplay) startReading();
+  playBtn.disabled = !hasText;
+  setStatus(hasText ? '' : 'This PDF has no text to read (it may be scanned images). Text recognition isn\'t supported yet.', !hasText);
+  if (autoplay && hasText) startReading();
 }
 
 function startReading() {
@@ -101,10 +113,11 @@ async function renderPdf(bytes, token) {
     standardFontDataUrl: chrome.runtime.getURL('lib/pdfjs/standard_fonts/')
   }).promise;
 
+  if (token !== loadToken) return;
   try {
     const meta = await pdf.getMetadata();
     const lang = meta && meta.info && meta.info.Language;
-    if (lang) document.documentElement.lang = lang;
+    if (token === loadToken && lang) document.documentElement.lang = lang;
   } catch { /* no metadata */ }
 
   // 1. Text of every page (needed to spot repeated headers/footers)
@@ -117,10 +130,9 @@ async function renderPdf(bytes, token) {
     const textContent = await page.getTextContent();
     pages.push({ page, textContent, items: textContent.items, width: base.width, height: base.height });
   }
+  if (token !== loadToken) return;
   const layouts = PdfLayout.layoutDocument(pages);
-  if (!pages.some(p => p.items.some(i => (i.str || '').trim()))) {
-    setStatus('This PDF has no text to read (it may be scanned images). Text recognition isn\'t supported yet.', true);
-  }
+  const hasText = pages.some(p => p.items.some(i => (i.str || '').trim()));
 
   // 2. Page boxes with the text layer in reading order; canvases drawn lazily
   const maxWidth = Math.max(...pages.map(p => p.width));
@@ -146,11 +158,13 @@ async function renderPdf(bytes, token) {
 
     const textLayer = new pdfjsLib.TextLayer({ textContentSource: textContent, container: layer, viewport });
     await textLayer.render();
+    if (token !== loadToken) return;
     arrangeTextLayer(layer, textLayer.textDivs, layouts[k]);
 
     box._rb = { page, viewport, drawn: false };
     pageObserver.observe(box);
   }
+  return hasText;
 }
 
 // Put the text layer's spans into reading order, one <div> per paragraph, so
@@ -205,10 +219,11 @@ async function drawPage(box) {
 
 // ---------------------------------------------------------------- Word & text
 
-async function renderDocx(buffer) {
+async function renderDocx(buffer, token) {
   setStatus('Opening Word document…');
   if (!window.mammoth) throw new Error('Word support failed to load.');
   const result = await window.mammoth.convertToHtml({ arrayBuffer: buffer });
+  if (token !== loadToken) return;
   const article = document.createElement('article');
   article.className = 'rb-flow';
   article.innerHTML = result.value;
@@ -217,8 +232,8 @@ async function renderDocx(buffer) {
     if (/^\s*javascript:/i.test(a.getAttribute('href'))) a.removeAttribute('href');
     else { a.target = '_blank'; a.rel = 'noopener'; }
   });
-  docEl.appendChild(article);
   if (!article.textContent.trim()) throw new Error('This Word document has no text to read.');
+  docEl.appendChild(article);
 }
 
 function renderText(text) {
@@ -240,27 +255,30 @@ function renderText(text) {
 
 async function openFile(file, opts) {
   if (!file) return;
-  const buffer = await file.arrayBuffer();
-  await openBuffer(file.name, file.type, buffer, opts);
+  const token = beginOpen();
+  try {
+    const buffer = await file.arrayBuffer();
+    await openBuffer(file.name, file.type, buffer, opts, token);
+  } catch (e) {
+    failOpen(token, e.message || 'Couldn\'t open this file.');
+  }
 }
 
 async function openUrl(src, opts) {
+  const token = beginOpen();
   setStatus('Downloading…');
-  dropZone.hidden = true;
-  let res;
   try {
-    res = await fetch(src, { credentials: 'include' });
+    const res = await fetch(src, { credentials: 'include' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (token !== loadToken) return;
+    const name = decodeURIComponent(new URL(src).pathname.split('/').pop() || 'document');
+    const buffer = await res.arrayBuffer();
+    await openBuffer(name, res.headers.get('content-type') || '', buffer, opts, token);
   } catch (e) {
-    const local = src.startsWith('file:');
-    setStatus(local
+    failOpen(token, src.startsWith('file:')
       ? 'Can\'t open files from your computer by link. Turn on "Allow access to file URLs" for Reader Buddy in chrome://extensions, or use "Open a file…".'
-      : `Couldn't download this file (${e.message}).`, true);
-    dropZone.hidden = false;
-    return;
+      : `Couldn't download this file (${e.message}).`);
   }
-  const name = decodeURIComponent((new URL(src).pathname.split('/').pop() || 'document'));
-  await openBuffer(name, res.headers.get('content-type') || '', await res.arrayBuffer(), opts);
 }
 
 document.getElementById('open-file').addEventListener('click', () => fileInput.click());

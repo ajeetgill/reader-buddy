@@ -2,10 +2,11 @@ import os, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, 'fakes'))        # stand-in voice models, no downloads
 sys.path.insert(0, os.path.join(HERE, '..', '..', 'backend'))
-import asyncio, json, sys, os, time
+import asyncio, base64, json
 import numpy as np
 import kokoro, supertonic
-import server_streaming as srv, engines
+import server_streaming as srv
+from engines.supertonic_engine import SENTENCE_PAUSE_SECONDS
 srv.LAST_ENGINE_FILE = os.path.join(tempfile.mkdtemp(), '.last_engine')  # never touch the real one
 
 srv.app.run = lambda *a, **k: None
@@ -43,9 +44,17 @@ async def client():
         print(ok(all(c[1]=='fr' for c in synths) and all(abs(c[2]-1.995)<1e-6 for c in synths)), 'Supertonic got lang', synths[0][1], 'speed', synths[0][2])
         print(ok(len(synths)==4), 'one call per sentence (French rules kept "M. Dupont" together):', [c[4] for c in synths])
         # 44.1k -> 24k: expected samples per sentence
-        exp = 0
-        for c in synths:
-            pass
+        source_rate, output_rate = 44100, 24000
+        expected_samples = [
+            round((int(0.12 * source_rate) + int(0.06 * len(sentence) / 1.995 * source_rate)
+                   + int(0.2 * source_rate) + int(SENTENCE_PAUSE_SECONDS * source_rate))
+                  * output_rate / source_rate)
+            for sentence in srv.split_into_sentences(text, 'fr')
+        ]
+        print(ok([c['samples'] for c in chunks] == expected_samples
+                 and all(len(base64.b64decode(c['chunk'])) == 2 * c['samples'] for c in chunks)),
+              'each Supertonic chunk reports and contains the expected number of 24 kHz PCM samples',
+              [c['samples'] for c in chunks], 'expected', expected_samples)
         words, off = [], 0.0
         for c in chunks:     # each chunk's timings start at 0: add the chunk's start
             words += [{**w, 'start': round(w['start'] + off, 3), 'end': round(w['end'] + off, 3)} for w in c['words']]

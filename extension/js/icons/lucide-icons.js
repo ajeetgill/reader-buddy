@@ -1,5 +1,5 @@
 // Bundled Lucide Icons for Reader Buddy Extension
-// Icons are from lucide.dev (MIT License)
+// Icons are from lucide.dev. See LICENSE for the Lucide and Feather notices.
 
 const createIcon = (pathData, size = 24) => {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${pathData}</svg>`;

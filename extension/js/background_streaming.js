@@ -100,27 +100,19 @@ const serverBackend = createServerBackend({
       broadcast({ action: 'connectionStatus', connected: true, backend: 'server' });
       return;
     }
-    // Reads the server was in the middle of are over
-    const interrupted = new Set();
-    for (const [requestId, session] of streamingSessions) {
-      if (session.backend === serverBackend) { interrupted.add(session.tabId); streamingSessions.delete(requestId); }
+    for (const [requestId, request] of pendingRequests) {
+      if (request.backend === serverBackend) {
+        handleErrorResponse({
+          requestId,
+          error: engineLocation === 'auto'
+            ? 'The local server stopped. Press play again to use the built-in voice.'
+            : 'Lost connection to the Reader Buddy server. Check that it is still running.'
+        });
+      }
     }
-    for (const [requestId, req] of pendingRequests) {
-      if (req.backend === serverBackend) { interrupted.add(req.tabId); pendingRequests.delete(requestId); }
-    }
-    if (!wasConnected) return;
-    if (engineLocation === 'server') {
-      // Notify all tabs of disconnection
-      broadcast({ action: 'connectionStatus', connected: false, backend: 'server' });
-      return;
-    }
-    // Automatic: the built-in voice takes over from the next read
-    broadcast({ action: 'connectionStatus', connected: browserBackend.isReady(), backend: 'browser' });
-    for (const tabId of interrupted) {
-      Promise.resolve(sendToTab(tabId, {
-        action: 'showError',
-        message: 'The local server stopped. Press play again to carry on with the built-in voice.'
-      })).catch(() => {});
+    if (wasConnected) {
+      const backend = activeBackend();
+      broadcast({ action: 'connectionStatus', connected: backend.isReady(), backend: backend.id });
     }
   },
   onUnreachable() {
@@ -132,10 +124,24 @@ const serverBackend = createServerBackend({
 const browserBackend = createBrowserBackend({
   onEvent: handleBackendEvent,
   onEngineStatus(status) {
-    // Download / start-up progress, for the widget and popup
-    broadcast({ action: 'engineStatus', ...status });
+    for (const [requestId, request] of pendingRequests) {
+      if (request.backend === browserBackend && !streamingSessions.has(requestId)) {
+        sendBrowserProgress(request.tabId, requestId, status);
+      }
+    }
+  },
+  onDisconnect() {
+    for (const [requestId, request] of pendingRequests) {
+      if (request.backend === browserBackend) {
+        handleErrorResponse({ requestId, error: 'The built-in voice stopped. Press play to try again.' });
+      }
+    }
   }
 });
+
+function sendBrowserProgress(tabId, requestId, status) {
+  sendToTab(tabId, { action: 'engineStatus', requestId, ...status }).catch(() => {});
+}
 
 // The backend that handles new reads
 function activeBackend() {
@@ -196,11 +202,10 @@ function handleBackendEvent(data) {
 
 // Handle stream start message
 function handleStreamStart(data) {
-  const { requestId, sampleRate, channels, format, totalSentences } = data;
+  const { requestId, sampleRate, format, totalSentences } = data;
   const request = pendingRequests.get(requestId);
   
   if (!request) {
-    console.error('No pending request found for stream start:', requestId);
     return;
   }
   
@@ -212,7 +217,6 @@ function handleStreamStart(data) {
     sampleRate: sampleRate,
     format: format,
     totalSentences: totalSentences,
-    chunks: [],
     startTime: Date.now()
   };
   
@@ -243,7 +247,6 @@ function handleAudioChunk(data) {
   const session = streamingSessions.get(requestId);
   
   if (!session) {
-    console.error('No streaming session found for chunk:', requestId);
     return;
   }
   
@@ -262,15 +265,6 @@ function handleAudioChunk(data) {
     console.error('Failed to send audio chunk to tab:', error);
   });
   
-  // Track chunk for session
-  session.chunks.push({
-    index: chunkIndex,
-    batchStart: batchStart,
-    batchEnd: batchEnd,
-    samples: samples,
-    receivedAt: Date.now()
-  });
-  
   // The local server says which sentences a chunk covers; the built-in voice doesn't
   const batch = batchStart != null && batchEnd != null ? ` (sentences ${batchStart}-${batchEnd})` : '';
   console.log(`Audio chunk ${chunkIndex} received for request ${requestId}${batch}`);
@@ -282,7 +276,6 @@ function handleStreamEnd(data) {
   const session = streamingSessions.get(requestId);
   
   if (!session) {
-    console.error('No streaming session found for stream end:', requestId);
     return;
   }
   
@@ -322,6 +315,7 @@ function handleAudioResponse(data) {
   // Send audio to the requesting tab
   sendToTab(request.tabId, {
     action: 'playAudio',
+    requestId: data.requestId,
     audioUrl: data.audio,
     format: data.format || 'wav',
     sampleRate: data.sampleRate || 24000
@@ -337,13 +331,13 @@ function handleAudioResponse(data) {
 function handleErrorResponse(data) {
   const request = pendingRequests.get(data.requestId);
   if (!request) {
-    console.error('No pending request found for error:', data.requestId);
     return;
   }
   
   // Send error to the requesting tab
   sendToTab(request.tabId, {
-    action: 'showError',
+    action: 'readFailed',
+    requestId: data.requestId,
     message: data.error || 'TTS generation failed'
   }).catch(error => {
     console.error('Failed to send error to tab:', error);
@@ -356,7 +350,7 @@ function handleErrorResponse(data) {
 
 // Drop a tab's in-flight requests locally and ask the backend to stop
 // synthesizing them, so it doesn't keep burning CPU on audio nobody hears.
-function cancelTabRequests(tabId) {
+function cancelTabRequests(tabId, onlyRequestId) {
   const byBackend = new Map(); // backend -> request ids it is working on
   const note = (requestId, backend) => {
     const b = backend || activeBackend();
@@ -364,10 +358,10 @@ function cancelTabRequests(tabId) {
     if (!byBackend.get(b).includes(requestId)) byBackend.get(b).push(requestId);
   };
   for (const [requestId, req] of pendingRequests) {
-    if (req.tabId === tabId) note(requestId, req.backend);
+    if (req.tabId === tabId && (!onlyRequestId || onlyRequestId === requestId)) note(requestId, req.backend);
   }
   for (const [requestId, session] of streamingSessions) {
-    if (session.tabId === tabId) note(requestId, session.backend);
+    if (session.tabId === tabId && (!onlyRequestId || onlyRequestId === requestId)) note(requestId, session.backend);
   }
   for (const [backend, ids] of byBackend) {
     ids.forEach(id => {
@@ -391,36 +385,33 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.url) openReader(tabId, request.url);
     return;
   } else if (request.action === 'readText') {
+    if (!sender.tab) return;
     const backend = activeBackend();
+    const tabId = sender.tab.id;
+    const requestId = request.requestId || `${tabId}_${Date.now()}`;
+    cancelTabRequests(tabId);
     if (backend === browserBackend) chrome.storage.local.remove('voiceRemoved').catch(() => {});
     // Automatic and the server isn't connected: look for it, so the next read can use it
     if (engineLocation === 'auto' && backend !== serverBackend) serverBackend.start();
     if (!backend.isReady()) {
-      sendToTab(sender.tab.id, {
-        action: 'showError',
+      sendToTab(tabId, {
+        action: 'readFailed',
+        requestId,
         message: backend === serverBackend
           ? 'The Reader Buddy server isn\'t running. Start it with ./start_streaming.sh in the backend folder, then press play again.'
           : 'This browser can\'t run the built-in voice (it needs WebGPU). You can use the Reader Buddy local server instead.'
-      });
+      }).catch(() => {});
       
       // Try to reconnect
       backend.start();
       return;
     }
     
-    // A tab only ever plays one read at a time: stop whatever it had going
-    cancelTabRequests(sender.tab.id);
+    pendingRequests.set(requestId, { tabId, backend });
+    if (backend === browserBackend) {
+      sendBrowserProgress(tabId, requestId, backend.engineStatus());
+    }
 
-    // Generate unique request ID
-    const requestId = `${sender.tab.id}_${Date.now()}`;
-    
-    // Store request info
-    pendingRequests.set(requestId, {
-      tabId: sender.tab.id,
-      backend: backend,
-      timestamp: Date.now()
-    });
-    
     // Check if client wants streaming (default to true for better performance)
     const useStreaming = request.streaming !== false;
     
@@ -472,7 +463,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     // Content script already stopped its audio; cancel server-side work.
     // (No stopAudio echo back to the tab — that would loop.)
     if (sender.tab && sender.tab.id) {
-      cancelTabRequests(sender.tab.id);
+      cancelTabRequests(sender.tab.id, request.requestId);
     }
   }
 });
@@ -506,17 +497,18 @@ async function voiceDownloaded() {
 // waking the service worker doesn't load the model when nobody is reading.
 async function prepareBuiltInVoice(reason, { evenIfDownloaded = false } = {}) {
   try {
-    const { engineLocation: saved, voiceRemoved } = await chrome.storage.local.get(['engineLocation', 'voiceRemoved']);
-    if (saved === 'server') return;
-    // Removed in Settings: wait until it is wanted again (play or "Download now")
-    if (voiceRemoved) return;
+    const settings = ['engineLocation', 'voiceRemoved'];
+    const { engineLocation: saved, voiceRemoved } = await chrome.storage.local.get(settings);
+    if (saved === 'server' || voiceRemoved) return;
     // Automatic: give the local server a moment to connect; while it is the
     // one reading, the built-in voice isn't needed
     if (saved !== 'browser') {
       await new Promise(r => setTimeout(r, SERVER_CONNECT_GRACE_MS));
-      if (engineLocation !== 'browser' && serverBackend.isReady()) return;
     }
     if (!evenIfDownloaded && await voiceDownloaded()) return;
+    const current = await chrome.storage.local.get(settings);
+    if (current.engineLocation === 'server' || current.voiceRemoved) return;
+    if (current.engineLocation !== 'browser' && serverBackend.isReady()) return;
     console.log(`Built-in voice: preparing it now (${reason})`);
     browserBackend.prepare();
   } catch (e) {

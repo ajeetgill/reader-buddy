@@ -11,7 +11,9 @@ import { fileURLToPath } from 'url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
-const withBrowser = process.argv.includes('--browser');
+const strict = process.argv.includes('--release');
+const withBrowser = strict || process.argv.includes('--browser');
+const browserPython = process.env.READER_BUDDY_BROWSER_PYTHON || 'python3';
 
 // The backend's own Python has the server's packages (websockets, numpy, flask)
 const venvPython = path.join(ROOT, 'backend', 'venv', 'bin', 'python');
@@ -32,23 +34,33 @@ add('server', 'model-switching.test.py', python, [server('model-switching.test.p
 add('server', 'origin-and-idle.test.py', python, [server('origin-and-idle.test.py')]);
 add('server', 'missing-or-crashing.test.py (not installed)', python, [server('missing-or-crashing.test.py'), 'missing']);
 add('server', 'missing-or-crashing.test.py (crash)', python, [server('missing-or-crashing.test.py'), 'crash'], { FAKE_ST_FAIL: '1' });
-if (withBrowser) add('browser', 'extension.test.py', 'python3', [path.join(HERE, 'browser', 'extension.test.py'), python]);
+if (withBrowser) add('browser', 'extension.test.py', browserPython, [path.join(HERE, 'browser', 'extension.test.py'), python]);
 
-const portFree = port => new Promise(resolve => {
-  const s = net.createServer().once('error', () => resolve(false)).once('listening', () => s.close(() => resolve(true)));
-  s.listen(port, '127.0.0.1');
+const checkPort = port => new Promise(resolve => {
+  const server = net.createServer();
+  server.once('error', ({ code }) => {
+    const reason = code === 'EADDRINUSE' ? 'already in use'
+      : ['EACCES', 'EPERM'].includes(code) ? 'socket access denied' : code;
+    resolve(`localhost port ${port}: ${reason}`);
+  });
+  server.once('listening', () => server.close(() => resolve(null)));
+  server.listen(port, '127.0.0.1');
 });
-const pythonHas = mods => spawnSync(python, ['-c', `import ${mods}`]).status === 0;
+const pythonHas = (executable, modules) => spawnSync(executable, ['-c', `import ${modules}`]).status === 0;
 
 const skip = {};
-if (!(await portFree(8001)) || !(await portFree(8000)))
-  skip.server = skip.browser = 'the Reader Buddy server is running; stop it to run these';
-else if (!pythonHas('websockets, numpy, flask'))
+const serverPortIssues = (await Promise.all([8001, 8000].map(checkPort))).filter(Boolean);
+if (serverPortIssues.length)
+  skip.server = skip.browser = serverPortIssues.join(', ');
+else if (!pythonHas(python, 'websockets, numpy, flask'))
   skip.server = skip.browser = `${python} lacks the server's packages (set up backend/venv first)`;
-if (withBrowser && !skip.browser && spawnSync('python3', ['-c', 'import playwright']).status !== 0)
-  skip.browser = 'Playwright not installed (pip install playwright && playwright install chromium)';
+if (withBrowser && !skip.browser) {
+  skip.browser = await checkPort(8123);
+  if (!skip.browser && !pythonHas(browserPython, 'playwright'))
+    skip.browser = `${browserPython} lacks Playwright (install Playwright and its Chromium browser)`;
+}
 
-let passed = 0, failed = 0, checks = 0;
+let passed = 0, failed = 0, checks = 0, skipped = 0;
 const failures = [];
 let lastGroup = '';
 for (const t of tests) {
@@ -56,7 +68,7 @@ for (const t of tests) {
     lastGroup = t.group;
     console.log(`\n${t.group}${skip[t.group] ? `  (skipped: ${skip[t.group]})` : ''}`);
   }
-  if (skip[t.group]) continue;
+  if (skip[t.group]) { skipped++; continue; }
   const r = spawnSync(t.cmd, t.args, { cwd: path.dirname(t.args[0]), env: { ...process.env, ...t.env }, encoding: 'utf8', timeout: 300000 });
   const out = (r.stdout || '') + (r.stderr || '');
   const oks = out.split('\n').filter(l => /\bOK\b/.test(l)).length;
@@ -69,6 +81,6 @@ for (const t of tests) {
     failures.push(`${t.name}:\n${fails.length ? fails.join('\n') : out.split('\n').slice(-15).join('\n')}`);
   } else passed++;
 }
-console.log(`\n${passed} test files passed, ${failed} failed (${checks} checks)`);
+console.log(`\n${passed} test files passed, ${failed} failed, ${skipped} skipped (${checks} checks)`);
 if (failures.length) console.log('\n' + failures.join('\n\n'));
-process.exit(failed ? 1 : 0);
+process.exit(failed || (strict && skipped) ? 1 : 0);

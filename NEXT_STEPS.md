@@ -40,7 +40,7 @@ Where the project stands and what's planned. Status as of November 2026.
 
 ## Before any release
 
-- Run `npm test` in `tests/` (and `npm run test:browser`)
+- Run `npm run test:release` in `tests/` and verify that every group runs.
 - Test with the server stopped (built-in voice), with it running, and with each "Voice engine runs" setting
 - Test a first run in a fresh Chrome profile (the voice download)
 

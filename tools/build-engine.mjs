@@ -28,6 +28,14 @@ const transformers = pkgDir('@huggingface/transformers');
 for (const f of ['ort-wasm-simd-threaded.jsep.mjs', 'ort-wasm-simd-threaded.jsep.wasm'])
   copyFileSync(path.join(transformers, 'dist', f), path.join(OUT, f));
 copyFileSync(path.join(pkgDir('kokoro-js'), 'LICENSE'), path.join(OUT, 'LICENSE'));
+const licenses = path.join(OUT, 'licenses');
+mkdirSync(licenses, { recursive: true });
+for (const [pkg, filename] of [
+  ['@huggingface/transformers', 'Transformers-js.txt'],
+  ['phonemizer', 'Phonemizer.txt']
+]) {
+  copyFileSync(path.join(pkgDir(pkg), 'LICENSE'), path.join(licenses, filename));
+}
 
 writeFileSync(path.join(OUT, 'VERSION'), [
   `kokoro-js ${version('kokoro-js')} (Apache-2.0)`,

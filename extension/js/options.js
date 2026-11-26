@@ -9,19 +9,9 @@ function syncRangeStyle(input) {
   input.style.setProperty('--range-fill', `${pct}%`);
 }
 
-const DEFAULTS = {
-  speed: 1.0,
-  voice: 'af_bella',
-  volume: 1.0,
-  theme: 'auto',
-  crossfadingEnabled: true,
-  initialPlaybackDelay: 0,
-  continueAfterSelection: false
-};
-
 async function loadPrefs() {
   const { readerBuddyPrefs } = await chrome.storage.local.get(['readerBuddyPrefs']);
-  return { ...DEFAULTS, ...(readerBuddyPrefs || {}) };
+  return ReaderBuddyPrefs.migrate(readerBuddyPrefs);
 }
 
 async function savePrefs(patch) {

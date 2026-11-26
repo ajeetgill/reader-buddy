@@ -324,11 +324,9 @@ class AudioTransitioner {
     // WSOLA configuration parameters
     const analysisWindowMs = 20;  // 20ms analysis window
     const searchWindowMs = 10;    // 10ms search window for correlations
-    const overlapMs = 5;          // 5ms overlap region
     
     const analysisWindowSamples = Math.floor((analysisWindowMs / 1000) * sampleRate);
     const searchWindowSamples = Math.floor((searchWindowMs / 1000) * sampleRate);
-    const overlapSamples = Math.floor((overlapMs / 1000) * sampleRate);
     
     // Extract analysis region from end of previous buffer
     const prevData = prevBuffer.getChannelData(0);

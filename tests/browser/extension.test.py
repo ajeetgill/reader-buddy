@@ -32,7 +32,7 @@ async def launch(p, ext=EXT):
     await page.goto('http://localhost:8123/page.html'); await asyncio.sleep(1)
     return ctx, sw, page, errors
 
-async def notices(p):
+async def notices(p, be_python):
     ctx, sw, page, _ = await launch(p)
     count = lambda: page.evaluate("document.querySelectorAll('.reader-buddy-error').length")
     clear = lambda: page.evaluate("document.querySelectorAll('.reader-buddy-error').forEach(e => e.remove())")
@@ -46,10 +46,33 @@ async def notices(p):
     await page.evaluate("getSelection().removeAllRanges()")
     await sw.evaluate(down); await asyncio.sleep(0.7)
     print(ok(await count() == 0), 'server off, switched on, player closed: no pop-ups'); await clear()
-    await select_paragraph(page); await press_play(sw); await asyncio.sleep(1)
-    spinner = await page.evaluate("!!document.getElementById('reader-buddy-status')")
+    await select_paragraph(page)
+    await press_play(sw)
+    await page.locator('.reader-buddy-error').first.wait_for()
+    await sw.evaluate("""async () => {
+        const [tab] = await chrome.tabs.query({active:true});
+        await chrome.tabs.sendMessage(tab.id, {action:'engineStatus', requestId:'superseded', state:'downloading', loaded:1, total:10});
+    }""")
+    button = page.locator('.btn-play-pause')
+    await page.wait_for_function("document.querySelector('.btn-play-pause')?.getAttribute('aria-label') === 'Play'")
+    spinner = await page.locator('#reader-buddy-status').count()
     print(ok(not spinner and await count() == 1), 'server off, pressing play: one clear message, no endless spinner')
-    await ctx.close()
+
+    server = subprocess.Popen([be_python, os.path.join(HERE, 'serve_fake_server.py')], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        await sw.evaluate("""async () => {
+            serverBackend.start();
+            for (let i = 0; i < 80 && !serverBackend.isReady(); i++) await new Promise(r => setTimeout(r, 250));
+        }""")
+        await clear()
+        await press_play(sw)
+        await page.locator('.rb-word-box').first.wait_for(state='visible')
+        print(ok(await button.get_attribute('aria-label') == 'Pause' and await count() == 0),
+              'starting the server allows the same player to retry successfully')
+    finally:
+        await ctx.close()
+        server.terminate()
+        server.wait(timeout=10)
 
 async def playback(p, be_python):
     server = subprocess.Popen([be_python, os.path.join(HERE, 'serve_fake_server.py')], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -71,6 +94,7 @@ async def playback(p, be_python):
         await ctx.close()
     finally:
         server.terminate()
+        server.wait(timeout=10)
 
 async def built_in_voice(p):
     # A copy of the extension with the model swapped for a stand-in engine
@@ -105,7 +129,7 @@ async def main():
     site = subprocess.Popen([sys.executable, '-m', 'http.server', '8123', '-d', HERE], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         async with async_playwright() as p:
-            await notices(p)
+            await notices(p, be_python)
             await playback(p, be_python)
             await built_in_voice(p)
     finally:

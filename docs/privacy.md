@@ -1,36 +1,37 @@
+---
+title: Reader Buddy privacy policy
+permalink: /privacy.html
+---
+
 # Reader Buddy privacy policy
 
-*Draft for the Chrome Web Store listing. Fill in the contact line and the date before publishing.*
+Last updated November 26, 2026.
 
-Reader Buddy reads text aloud on your own computer. It has no accounts, no analytics and no advertising, and its authors receive no data from it.
+Reader Buddy reads selected text, articles, and documents aloud. It has no accounts, analytics, or advertising. Reader Buddy's developers do not receive the content you read.
 
-## What it does with the text you read
+## How reading works
 
-- **Built-in voice:** the text is turned into speech inside your browser. It is not sent anywhere.
-- **Local server (optional):** if you install and run the Reader Buddy server, the text is sent to that program on your own computer (`localhost`) and nowhere else.
+- **Built-in voice.** Chrome converts the text to speech on your device. Reader Buddy uses the text to generate speech and highlight the words as they are spoken.
+- **Optional local server.** If you run the Reader Buddy server, the extension sends the text to that program on the same device at `localhost`. The program generates the speech locally.
 
-## The network requests it makes
+## Network requests
 
-- **Downloading the voice, once.** Right after the extension is installed (unless "Voice engine runs" is set to the local server only), it downloads the voice model (about 330 MB) and the voice you chose from Hugging Face (`huggingface.co`). Like any download, this shows Hugging Face your IP address. No text you read, and nothing about the pages you visit, is part of that request. The files are then kept in your browser and reused.
-- **Opening a file you asked it to read.** When you use "Read this page" on a PDF, the extension fetches that same PDF again from its own address, to read its text.
-- **Looking for the local server.** Unless you set "Voice engine runs" to "In the browser", the extension checks `localhost` on your computer to see whether the server is running.
+- **Voice assets.** The built-in engine downloads roughly 330 MB of model files when first needed. It can start this download automatically after installation. Individual voice files are fetched when first needed. Hugging Face and its download hosts receive the requests and your IP address. These requests contain the requested model or voice file and do not contain the reading text or page address. The browser caches the assets for reuse.
+- **Online PDFs.** When you ask Reader Buddy to open a PDF from a URL, it fetches the document from that URL, using browser credentials where available. The website hosting the PDF receives the request. A file you select from your device is read directly from that device.
+- **Server availability.** In Automatic and Local server modes, the extension checks for the optional server on your device. The server may obtain model or voice files from their providers when first needed.
 
-It makes no other requests.
+## What Reader Buddy stores
 
-## What it keeps on your computer
-
-- Your settings (voice, speed, volume, theme and similar), in the browser's extension storage.
-- The downloaded voice files, in the extension's cache. Settings → Voice engine → "Remove downloaded voice" deletes them.
-- Audio you have already listened to, so it replays without being generated again (up to 500 MB, in the browser's storage for the site you were reading).
-
-Removing the extension removes its settings and the downloaded voice. The replay audio is stored with each site's own data and goes when you clear that site's data in the browser.
+- Settings such as voice, speed, volume, and theme are stored in Chrome's extension storage.
+- Model and voice files are stored in the extension's browser cache. **Settings → Voice engine → Remove downloaded voice** clears that cache.
+- Generated speech is cached in the browser for replay, up to 500 MB per storage origin. Use **Clear cache** in the player settings or clear the relevant site data in Chrome. Removing the extension clears its own settings and model cache. Replay audio stored with a website is cleared with that website's data.
 
 ## Permissions
 
-- **Read and change data on all websites:** to show the player and highlight the words being read on whatever page you choose to read. The page's text is used only when you ask for it to be read.
-- **Offscreen document:** a hidden page that runs the voice model.
-- **Storage, context menus, alarms, active tab:** settings, the right-click "Read with Reader Buddy" items, and keeping the connection to the optional local server alive.
+- Access to websites lets Reader Buddy find readable text, show the player, and highlight words on a page you choose. It also lets the extension fetch requested online PDFs and voice assets.
+- The offscreen permission lets Chrome run the built-in voice in a background worker.
+- Storage saves settings. Context menus provide commands for starting a read. Alarms help check for the optional local server. Active tab access lets toolbar and keyboard commands act on the current tab.
 
 ## Contact
 
-*(add an email address or a link to the project's issue tracker)*
+Use the [Reader Buddy issue tracker](https://github.com/ajeetgill/reader-buddy/issues) for privacy questions. Issues may be public, so omit personal information and document content.

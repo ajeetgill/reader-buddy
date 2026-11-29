@@ -5,6 +5,8 @@
 #  3. with no server: the built-in voice prepares on install and reload,
 #     then reads and lights up words (a stand-in engine avoids downloading)
 #  4. selection, dragging, resizing, and settings keep the player in view
+#  5. while the built-in voice downloads, this computer's voice reads (chrome.tts
+#     stubbed), and Switch moves to the built-in voice once it's ready
 # Needs: pip install playwright && playwright install chromium
 # Ports 8000, 8001 and 8123 must be free (stop your own server first).
 import asyncio, os, shutil, subprocess, sys, tempfile
@@ -153,6 +155,65 @@ async def built_in_voice(p, ext):
     finally:
         await ctx.close()
 
+async def system_voice(p, ext):
+    ctx, sw, page, errors = await launch(p, ext)
+    try:
+        await sw.evaluate("chrome.storage.local.set({ engineLocation: 'browser' })")
+        # Let install-time preparation finish, then remove the voice: it isn't downloaded now
+        await sw.evaluate("""async () => {
+            for (let i = 0; i < 60 && browserBackend.engineStatus().state !== 'ready'; i++) await new Promise(r => setTimeout(r, 200));
+            await removeDownloadedVoice();
+        }""")
+        # This computer's voice, stubbed: one word every 300 ms
+        await sw.evaluate("""() => {
+            self.spokenTexts = [];
+            chrome.tts.getVoices = (cb) => cb([
+                { voiceName: 'Online Voice', lang: 'en-US', remote: true, eventTypes: ['start', 'word', 'end'] },
+                { voiceName: 'Test Voice', lang: 'en-US', remote: false, eventTypes: ['start', 'word', 'end'] }]);
+            chrome.tts.speak = (text, options, cb) => {
+                self.spokenTexts.push({ text, voiceName: options.voiceName });
+                let stopped = false;
+                self.stopTts = () => { stopped = true; };
+                const starts = [...text.matchAll(/\\S+/g)].map(m => m.index);
+                setTimeout(() => !stopped && options.onEvent({ type: 'start', charIndex: 0 }), 50);
+                starts.forEach((at, i) => setTimeout(() => !stopped && options.onEvent({ type: 'word', charIndex: at }), 100 + i * 300));
+                setTimeout(() => !stopped && options.onEvent({ type: 'end', charIndex: text.length }), 200 + starts.length * 300);
+                cb && cb();
+            };
+            chrome.tts.stop = () => self.stopTts && self.stopTts();
+            chrome.tts.pause = () => {};
+            chrome.tts.resume = () => {};
+        }""")
+        await page.reload()
+        await select_paragraph(page)
+        await press_play(sw)
+        note = page.locator('.rb-voice-note')
+        await note.wait_for(state='visible', timeout=5000)
+        spoken = await sw.evaluate("self.spokenTexts")
+        print(ok(len(spoken) == 1 and spoken[0]['voiceName'] == 'Test Voice' and 'this computer' in (await note.inner_text())),
+              'built-in voice not downloaded: this computer\'s (local) voice reads at once, and the player says so', spoken)
+        lit = 0
+        for _ in range(8):
+            await asyncio.sleep(0.25)
+            lit = max(lit, await page.evaluate("[...document.querySelectorAll('.rb-word-box')].filter(b => b.offsetWidth > 0).length"))
+        print(ok(lit > 0), 'words light up as this computer\'s voice speaks them')
+        switch = page.locator('.rb-voice-note-switch')
+        await switch.wait_for(state='visible', timeout=8000)
+        print(ok('ready' in (await note.inner_text())), 'the built-in voice finishes downloading meanwhile, and the player offers to switch')
+        await switch.click()
+        await page.wait_for_function("!document.querySelector('.rb-voice-note')", timeout=5000)
+        await page.wait_for_function("document.querySelector('.btn-play-pause')?.getAttribute('aria-label') === 'Pause'", timeout=8000)
+        lit = 0
+        for _ in range(8):
+            await asyncio.sleep(0.25)
+            lit = max(lit, await page.evaluate("[...document.querySelectorAll('.rb-word-box')].filter(b => b.offsetWidth > 0).length"))
+        engine = await sw.evaluate("browserBackend.engineStatus().state")
+        print(ok(lit > 0 and engine == 'ready' and len(await sw.evaluate("self.spokenTexts")) == 1),
+              'Switch carries on with the built-in voice, and this computer\'s voice isn\'t used again')
+        print(ok(not errors), f'no page errors {errors[:2]}')
+    finally:
+        await ctx.close()
+
 async def player_position(p, ext):
     ctx, sw, page, _ = await launch(p, ext)
     player = page.locator('.reader-buddy-widget')
@@ -273,6 +334,7 @@ async def main():
                 await notices(p, be_python, ext)
                 await playback(p, be_python, ext)
                 await built_in_voice(p, ext)
+                await system_voice(p, ext)
                 await player_position(p, ext)
                 await download_checkpoints(p, ext)
     finally:

@@ -338,6 +338,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       updateConnectionStatus(request.connected, request.backend);
       break;
     // The built-in voice is downloading or starting: say so while a read is waiting for it
+    case 'systemSpeech':         handleSystemSpeech(request);        break;
+    case 'naturalVoiceStatus':   handleNaturalVoiceStatus(request);  break;
     case 'engineStatus':
       if (request.requestId !== activeReadId || !extensionEnabled || !floatingWidget ||
           audioState !== AudioState.LOADING) break;

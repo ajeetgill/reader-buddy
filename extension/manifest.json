@@ -8,7 +8,8 @@
     "storage",
     "contextMenus",
     "alarms",
-    "offscreen"
+    "offscreen",
+    "tts"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -36,6 +37,7 @@
         "js/read-timeline.js",
         "js/article-finder.js",
         "js/audio-playback.js",
+        "js/system-speech.js",
         "js/engine/model-catalog.js",
         "js/preferences.js",
         "js/content.js"

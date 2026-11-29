@@ -47,11 +47,15 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
   - 0.6× real time (fp32 is 6.1×), and it fails 11 of 11 quality checks.
   - fp32 stays.
   - The only remaining way to a smaller download is self-hosting a converted model, which needs the user's decision.
-- [ ] **6. System-voice fallback while downloading** (D-004)
-  - `chrome.tts`, local voices only, `tts` permission.
-  - Live-speech path in the player.
-  - "Natural voice ready — switch" button.
-  - Privacy policy and store listing updates.
+- [x] **6. System-voice fallback while downloading** (D-004)
+  - Files: `backends/system-backend.js`, `system-speech.js`, `WordSync.speakingAt`, the note bar with its Switch button, and a Settings toggle (on by default).
+  - The `tts` permission is added. The privacy policy, store-listing justification, README and QUICKSTART are updated.
+  - Tests:
+    - `backend-selection.test.js`: 15 new checks
+    - `system-speech.test.js`: 13 checks
+    - browser test with a stubbed `chrome.tts`: local voice chosen, words light up, Switch moves to the built-in voice
+  - **Needs the user:** listen with a real macOS voice. Headless tests can't hear it. To try it: Settings → Remove downloaded voice, reload a page, press play.
+  - Limits, on purpose: skip and seek are disabled while this voice reads (there's no audio to move around in), and these reads aren't put in the replay cache.
 - [ ] **7. Verify Codex's other changes, then merge:**
   - browser test (widget positioning, notices, playback) and a manual check on three sites
   - `npm run test:release`
@@ -84,6 +88,10 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 - The replay cache lives in each website's origin, so "Clear cache" only clears the current site.
 
 ## Roadmap (after the current goal)
+
+- **Next candidates from this work:**
+  - Use this computer's voice as a permanent fallback when the browser has no WebGPU (now a small change in `startRead`).
+  - If 326 MB is still too slow for users, host a converted model with fp16-stored weights and fp32 arithmetic (about 163 MB). That needs the user's decision on hosting (D-008).
 
 Moved from `NEXT_STEPS.md`, which was gitignored.
 

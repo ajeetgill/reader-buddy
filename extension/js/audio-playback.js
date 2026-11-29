@@ -228,6 +228,7 @@ function pauseAudio() {
     console.warn('[Reader Buddy] Cannot pause — not playing');
     return;
   }
+  if (pauseSystemSpeech()) return;   // reading with this computer's voice (system-speech.js)
   try {
     if (isStreamingMode && streamingPlayer) {
       streamingPlayer.pause();
@@ -255,6 +256,7 @@ function resumeAudio() {
     console.warn('[Reader Buddy] Cannot resume — not paused');
     return;
   }
+  if (resumeSystemSpeech()) return;
   try {
     if (isStreamingMode && streamingPlayer) {
       streamingPlayer.resume();
@@ -287,6 +289,12 @@ function resumeAudio() {
 }
 
 function skipAudio(seconds) {
+  if (systemSpeechActive()) {
+    // This computer's voice gives no audio to move around in
+    showStatus('Skipping works once the natural voice is ready');
+    setTimeout(hideStatus, 2000);
+    return;
+  }
   if (currentAudio) {
     currentAudio.currentTime = Math.max(0, Math.min(audioDuration, currentAudio.currentTime + seconds));
     updateProgress();
@@ -329,7 +337,8 @@ function notifyBackendStop() {
 }
 
 function stopAudioOnly() {
-  notifyBackendStop();
+  notifyBackendStop();   // also stops this computer's voice, if it is reading
+  forgetSystemSpeech();
   try {
     // Always stop the streaming player — isStreamingMode may already be false
     // after handleStreamEnd, but the Web Audio nodes are still playing.
@@ -573,13 +582,13 @@ function restartAtNewSpeed() {
 }
 
 function restartWithNewSettings(statusText, resumeAt = null) {
-  const playingNow = streamingPlayer && streamingPlayer.isPlaying &&
+  const playingNow = ((streamingPlayer && streamingPlayer.isPlaying) || systemSpeechActive()) &&
     (audioState === AudioState.PLAYING || audioState === AudioState.PAUSED);
 
   if (playingNow && !pendingSpeedRestart) {
     const resume = resumeAt || (usingWordSync() ? wordSync.remainingFromCurrentSentence() : null);
-    // Keep the time counting on from where it was
-    const snap = timelineSnapshot();
+    // Keep the time counting on from where it was (this computer's voice has no stream to count)
+    const snap = systemSpeechActive() ? null : timelineSnapshot();
     if (resume && snap) resume.carried = snap.position;
     pendingSpeedRestart = { resume, timer: null };
     chunkQueue = [];

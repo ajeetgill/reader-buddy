@@ -24,6 +24,7 @@ The built-in voice runs inside Chrome on your own device. The optional Reader Bu
 - Word-by-word highlighting, seeking, pause and resume
 - Reads PDFs (including two-column papers), Word documents and text files
 - Downloads the built-in model once (about 326 MB), resumes interrupted downloads, and caches individual voices as you use them
+- Starts reading at once on first use, with your computer's own voice, while the natural voice downloads
 
 The built-in voice requires a browser and device with WebGPU. The optional server is available for macOS and Linux.
 
@@ -33,6 +34,7 @@ The built-in voice requires a browser and device with WebGPU. The optional serve
 |---|---|
 | Host permission `<all_urls>` | The player and word highlighting must work on any page the user chooses to have read aloud. Page text is read only when the user asks. Also used to fetch a PDF the user asked to read, and to download the voice model. |
 | `offscreen` | The text-to-speech model runs in a worker inside an offscreen document, because a service worker has no WebGPU and is stopped when idle. |
+| `tts` | While the built-in voice is still downloading after installation, reads with the operating system's own voice so the first read starts immediately. Only voices that run on the device are used (never network voices), so the text stays on the device. The user can turn this off in Settings. |
 | `storage` | Saves the user's settings (voice, speed, theme). |
 | `contextMenus` | Adds "Read with Reader Buddy", "Read from here" and "Read this page" to the right-click menu. |
 | `alarms` | Checks periodically whether the optional local server has been started. |

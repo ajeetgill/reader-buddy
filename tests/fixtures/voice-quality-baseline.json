@@ -1,0 +1,88 @@
+{
+ "model": {
+  "file": "onnx/model.onnx",
+  "sha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+  "dtype": "fp32"
+ },
+ "recorded": "2026-11-28",
+ "note": "fp32 baseline. Re-record only after a model change the user approved by listening (D-001).",
+ "sentences": [
+  {
+   "seconds": 1.35,
+   "rms": 0.05397,
+   "peak": 0.47302,
+   "hfShare": 0.00771,
+   "text": "Ready."
+  },
+  {
+   "seconds": 3.7,
+   "rms": 0.07106,
+   "peak": 0.63171,
+   "hfShare": 0.03409,
+   "text": "The quick brown fox jumps over the lazy dog."
+  },
+  {
+   "seconds": 5.6,
+   "rms": 0.07414,
+   "peak": 0.85098,
+   "hfShare": 0.03123,
+   "text": "Reader Buddy reads web pages aloud with natural sounding voices."
+  },
+  {
+   "seconds": 6.125,
+   "rms": 0.0706,
+   "peak": 0.62836,
+   "hfShare": 0.017,
+   "text": "She sells sea shells by the sea shore, and the shells she sells are surely sea shells."
+  },
+  {
+   "seconds": 8.55,
+   "rms": 0.07339,
+   "peak": 0.5885,
+   "hfShare": 0.0266,
+   "text": "In 1998, the company earned $4.5 million, which was 20 percent more than the year before."
+  },
+  {
+   "seconds": 4.425,
+   "rms": 0.07869,
+   "peak": 0.50497,
+   "hfShare": 0.02602,
+   "text": "Dr. Smith said the results were, in a word, extraordinary."
+  },
+  {
+   "seconds": 7.725,
+   "rms": 0.0717,
+   "peak": 0.49982,
+   "hfShare": 0.03136,
+   "text": "It was the best of times, it was the worst of times, it was the age of wisdom, it was the age of foolishness."
+  },
+  {
+   "seconds": 2.05,
+   "rms": 0.06988,
+   "peak": 0.54932,
+   "hfShare": 0.01179,
+   "text": "What do you think about that?"
+  },
+  {
+   "seconds": 7.95,
+   "rms": 0.07629,
+   "peak": 0.69016,
+   "hfShare": 0.02534,
+   "text": "The model predicts a duration for every phoneme, and those durations decide how long each word lasts."
+  },
+  {
+   "seconds": 5,
+   "rms": 0.07592,
+   "peak": 0.92529,
+   "hfShare": 0.03529,
+   "text": "Nothing you read is sent anywhere; everything runs on your own computer."
+  },
+  {
+   "seconds": 1.725,
+   "rms": 0.06276,
+   "peak": 0.47983,
+   "hfShare": 0.01084,
+   "text": "Hello world."
+  }
+ ]
+}

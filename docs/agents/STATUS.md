@@ -36,10 +36,13 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
     - `tests/extension/voice-setup.test.mjs`
   - **Kept, on purpose:** the alarm's single retry. It covers the offscreen document failing to start, which the worker's retry can't.
   - **Not verified:** a real network drop in the middle of a download. Playwright's offline mode doesn't reach the offscreen worker. Manual check: turn Wi-Fi off mid-download and on again; it should resume by itself.
-- [ ] **4. `npm run test:voice`**
-  - Real model in Chromium on WebGPU, 11 sentences.
-  - Pass criteria: RMS within ±10% of the fp32 baseline, the share of energy above 7 kHz no more than 1.5× the baseline, no non-finite samples.
-  - Writes WAV files for listening.
+- [x] **4. `npm run test:voice`** (`tests/browser/voice-quality.test.py`)
+  - Real model on WebGPU, 11 sentences. Each is checked against `tests/fixtures/voice-quality-baseline.json` (fp32): loudness ±10%, energy above 7 kHz at most 1.5×, length ±10%.
+  - WAV files go to `tests/voice/out/`.
+  - `--compare` judges another model; `--record` re-records the baseline, only with the user's approval.
+  - It is part of `test:release`.
+  - Verified both ways: fp32 passes at exactly 1.00× on every measure, and Codex's fp16 fails all 11 sentences (D-001 update).
+  - The plan's "no non-finite samples" can't be checked after PCM16 conversion, so the test checks loudness and length instead.
 - [ ] **5. Experiment: q8 on WebGPU (92 MB).** Adopt only if:
   - it passes the step 4 tolerances
   - it runs at least 3× faster than real time
@@ -63,6 +66,7 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 
 ## Last verification
 
+- 2026-11-28, after step 4: `npm run test:voice` passes (13 checks, fp32 at 1.00× of the baseline). `--compare` on the fp16 snapshot fails 11 of 11.
 - 2026-11-28, after step 3:
   - `npm run test:fast`: all pass, including the new `voice-setup.test.mjs` (10 checks).
   - Real fresh-profile first run with WebGPU, fp32: ready in 19.7 s. The summary reads "Downloaded 326 MB in 15.2 s, 21.4 MB/s; verified in 0.5 s, saved in 0.4 s; started in 1.6 s."

@@ -6,7 +6,8 @@
     "test": "node run-all.mjs",
     "test:browser": "node run-all.mjs --browser",
     "test:release": "node run-all.mjs --release",
-    "test:fast": "node run-all.mjs --fast"
+    "test:fast": "node run-all.mjs --fast",
+    "test:voice": "node run-all.mjs --voice"
   },
   "devDependencies": {
     "jsdom": "^24.1.3",

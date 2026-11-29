@@ -39,6 +39,9 @@ Template:
 
   - fp32 and q8 agree within 1–3%, although they use different arithmetic on different hardware. fp16 falls further behind the longer the sentence, while word durations still match. So the duration predictor is fine and the waveform decoder breaks. That fits precision loss accumulating in the vocoder.
   - The kokoro-js README recommends `dtype: "fp32"` with WebGPU: https://app.unpkg.com/kokoro-js@1.2.1/files/README.md
+- **Update, 2026-11-28 (test:voice):** the extension's fp32 output matches the spike's fp32 within 0.1% on every sentence read in one piece. Codex's fp16 snapshot run through `voice-quality.test.py --compare` **fails all 11 sentences**:
+  - The short sentences have near-normal loudness but carry 2.2–3.1× the energy above 7 kHz. That is the audible hiss.
+  - The longer sentences lose 13–40% of their loudness.
 - **Revisit when:** a new model export or ONNX Runtime release claims fp16 parity, *and* `test:voice` passes with it, *and* the user approves after listening.
 
 ## D-002: Model files are pinned to a revision and checked by SHA-256

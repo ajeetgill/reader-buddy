@@ -26,10 +26,33 @@ The server tests use `backend/venv`, and need ports 8000 and 8001 free, so stop 
 pip install playwright && playwright install chromium
 ```
 
+## Real voice quality
+
+`npm run test:voice` loads the extension in Chromium with the **real** Kokoro model on WebGPU and reads 11 fixed sentences. For each one it compares three things with the fp32 baseline in `fixtures/voice-quality-baseline.json`:
+- loudness, within ±10%
+- the share of energy above 7 kHz, at most 1.5×, which catches hiss
+- length, within ±10%
+
+It is the only test that can tell a voice that works from one that sounds right. The noisy fp16 voice failed all 11 sentences (docs/agents/DECISIONS.md D-001).
+
+- The first run downloads the model (about 326 MB) into `.voice-profile/`, and later runs reuse it.
+- Each sentence is saved as a WAV file in `voice/out/` so you can listen.
+- It needs Python Playwright, and a GPU that Chromium can use for WebGPU.
+
+To judge a candidate model, point the test at a copy of the extension whose `model-catalog.js` names that model:
+
+```bash
+READER_BUDDY_EXTENSION=/path/to/copy python browser/voice-quality.test.py --compare
+```
+
+Re-record the baseline (`--record`) only after the user has listened to a deliberate model change and approved it.
+
+If Playwright's Chromium lives somewhere unusual, set `PLAYWRIGHT_BROWSERS_PATH`. Set `READER_BUDDY_BROWSER_PYTHON` to the Python that has Playwright.
+
 ## Release verification
 
-Run `npm run test:release` here to require the extension, PDF, server and Chromium
-groups. The command fails if a group is skipped. Install the backend dependencies
+Run `npm run test:release` here to require the extension, PDF, server, Chromium
+and voice-quality groups. The command fails if a group is skipped. Install the backend dependencies
 and Playwright's Chromium first, and leave localhost ports 8000, 8001 and 8123
 free. Set `READER_BUDDY_BROWSER_PYTHON` to the Python executable with Playwright
 installed if it differs from `python3`.

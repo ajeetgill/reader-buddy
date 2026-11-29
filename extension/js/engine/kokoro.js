@@ -3,14 +3,16 @@
 // Loads the model once, then turns one sentence at a time into audio plus the
 // time each word is spoken. Runs inside engine-worker.js.
 
+import './model-catalog.js';
 import { KokoroTTS, env, modelEnv, Tensor, phonemize as espeak } from '../../lib/tts/kokoro-engine.mjs';
-import { downloadModel, DownloadError } from './model-download.js';
 import { toPhonemes } from './phonemes.js';
 import { pageWords, sounds, spokenSounds, alignWords, voicedSpan, estimateWordTimings } from './timings.js';
 
-// The export of Kokoro-82M that also returns how long each phoneme lasts,
-// pinned in model-catalog.js. Always fp32: fp16 makes the voice noisy (D-001).
-const { id: MODEL_ID, revision, upstream, model: MODEL, cachedResponse, legacyCacheName } = ReaderBuddyModels;
+// The export of Kokoro-82M that also returns how long each phoneme lasts. Its
+// files ship inside the extension (model-catalog.js, D-009): nothing is
+// downloaded. Always fp32: fp16 makes the voice noisy (D-001).
+const { id: MODEL_ID, dtype: DTYPE, dir: MODEL_DIR, files: MODEL_FILES } = ReaderBuddyModels;
+const packaged = (path) => new URL(`../../${MODEL_DIR}${path}`, import.meta.url);
 export const SAMPLE_RATE = 24000;
 export const MIN_SPEED = 0.5;
 export const MAX_SPEED = 4.0;
@@ -46,12 +48,11 @@ const MAX_PHONEMES = 500;
 
 export class UnsupportedError extends Error {}
 
-// Harmless notices that chrome://extensions would list as errors:
-// - the download code warns when a file comes without a size header (it grows its buffer instead)
-// - ONNX Runtime says a few small shape steps run on the CPU (expected for this
-//   model). It prints through console.error, which it picks up when it loads,
-//   after this file has run.
-const QUIET = [/Unable to determine content-length/, /onnxruntime.*VerifyEachNodeIsAssignedToAnEp/];
+// A harmless notice that chrome://extensions would list as an error: ONNX
+// Runtime says a few small shape steps run on the CPU (expected for this
+// model). It prints through console.error, which it picks up when it loads,
+// after this file has run.
+const QUIET = [/onnxruntime.*VerifyEachNodeIsAssignedToAnEp/];
 for (const level of ['warn', 'error']) {
   const original = console[level].bind(console);
   console[level] = (...args) => {
@@ -60,44 +61,42 @@ for (const level of ['warn', 'error']) {
   };
 }
 
-const METADATA_FILES = ['config.json', 'tokenizer.json', 'tokenizer_config.json'];
+const MISSING_FILES = 'The voice files are missing from this copy of the extension. ' +
+  'If you are developing it, run: node tools/fetch-model.mjs';
 
-async function loadMetadata() {
-  const cache = await caches.open(legacyCacheName).catch(() => undefined);
-  const files = await Promise.all(METADATA_FILES.map(async file => {
-    const url = `${upstream}${revision}/${file}`;
-    const existing = await cache?.match(url).catch(() => undefined) ||
-      await cache?.match(`${upstream}main/${file}`).catch(() => undefined);
-    if (existing) return [url, existing];
-    let response;
-    try {
-      response = await fetch(url, { signal: AbortSignal.timeout(20000) });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      // Read the whole body now, so a network failure shows as a download
-      // error rather than as a failure to start the model
-      const body = await response.blob();
-      response = new Response(body, { headers: response.headers });
-    } catch {
-      throw new DownloadError('Could not download the voice configuration. Try again.');
-    }
-    await cache?.put(url, response.clone()).catch(() => {});
-    return [url, response];
-  }));
-  return new Map(files);
+// A file from the extension package, or a clear error if it isn't there
+async function packagedFile(path) {
+  let response;
+  try { response = await fetch(packaged(path)); } catch { throw new Error(MISSING_FILES); }
+  if (!response.ok) throw new Error(MISSING_FILES);
+  return response;
+}
+
+// Each voice's style vectors (voices/<id>.bin), read once from the package
+const voiceData = new Map();
+function voiceVectors(voice) {
+  if (!voiceData.has(voice)) {
+    const loading = packagedFile(`voices/${voice}.bin`)
+      .then(r => r.arrayBuffer())
+      .then(buffer => new Float32Array(buffer));
+    loading.catch(() => voiceData.delete(voice));
+    voiceData.set(voice, loading);
+  }
+  return voiceData.get(voice);
 }
 
 export class KokoroEngine {
   constructor() {
     this.tts = null;
     this.loading = null;
-    this.timings = null;     // how the last load spent its time (see _load)
+    this.timings = null;     // how long the last start took (see _load)
     this.lastOutputs = null;
     this.tokenText = new Map();     // token id -> its text
     this.wordSoundCache = new Map(); // "accent:word" -> its sounds
   }
 
-  // Download (first time only) and start the model. report(status) receives
-  // { state, loaded, total, ... } updates. Safe to call again: returns the same load.
+  // Start the model from the files inside the extension. report(status)
+  // receives { state } updates. Safe to call again: returns the same load.
   load(report) {
     if (!this.loading) {
       this.loading = this._load(report).catch(error => {
@@ -113,42 +112,35 @@ export class KokoroEngine {
     const began = performance.now();
     const adapter = self.navigator && navigator.gpu ? await navigator.gpu.requestAdapter().catch(() => null) : null;
     if (!adapter) throw new UnsupportedError('WebGPU is not available in this browser');
-
-    const update = status => report({ model: MODEL.dtype, total: MODEL.bytes, etaSeconds: null, ...status });
-    update({ state: 'checking', loaded: 0 });
-    const cached = await cachedResponse().catch(() => undefined);
-    const weights = cached ? { response: cached, saved: true } : await downloadModel(MODEL, update);
-    let started = performance.now();
-    const metadata = await loadMetadata();
-    const metadataMs = performance.now() - started;
-    update({ state: 'starting', loaded: MODEL.bytes, saved: weights.saved });
-    const { startMs, warmupMs } = await this._initialize(weights.response, metadata);
-    // Where setup time went: logged by engine-worker.js and shown in Settings (D-003)
-    this.timings = { bytes: MODEL.bytes, downloaded: !cached, ...weights.timings,
-      metadataMs, startMs, warmupMs, totalMs: performance.now() - began, finishedAt: Date.now() };
+    report({ state: 'starting' });
+    const { startMs, warmupMs } = await this._initialize();
+    this.timings = { startMs, warmupMs, totalMs: performance.now() - began };
   }
 
   // Returns { startMs, warmupMs }
-  async _initialize(weights, metadata) {
+  async _initialize() {
     const started = performance.now();
     // ONNX Runtime's WebAssembly files ship with the extension (no CDN)
     env.wasmPaths = new URL('../../lib/tts/', import.meta.url).href;
 
-    modelEnv.remotePathTemplate = `{model}/resolve/${revision}/`;
-    // The library requires at least one source enabled even on a cache hit.
-    // Keep remote fetches disabled because the downloader owns weights.
+    // The model and its configuration come from the extension package, through
+    // the library's custom cache. Remote loading stays off: nothing is
+    // downloaded. (The library needs one source enabled even on a cache hit.)
+    const modelFiles = MODEL_FILES.map(f => f.path).filter(path => !path.startsWith('voices/'));
     modelEnv.allowLocalModels = true;
     modelEnv.allowRemoteModels = false;
     modelEnv.useCustomCache = true;
     modelEnv.customCache = {
-      match: async url => url === MODEL.url ? weights : metadata.get(url)?.clone(),
+      match: async url => {
+        const file = modelFiles.find(path => String(url).endsWith(`/${path}`));
+        return file ? packagedFile(file) : undefined;
+      },
       put: async () => {}
     };
     let tts;
     try {
-      tts = await KokoroTTS.from_pretrained(MODEL_ID, { dtype: MODEL.dtype, device: 'webgpu' });
+      tts = await KokoroTTS.from_pretrained(MODEL_ID, { dtype: DTYPE, device: 'webgpu' });
     } finally {
-      metadata.clear();
       modelEnv.useCustomCache = false;
       modelEnv.customCache = null;
     }
@@ -165,8 +157,22 @@ export class KokoroEngine {
 
     // The first run compiles the GPU programs (a second or two); do it now
     const warming = performance.now();
-    await this._speak('Ready.', DEFAULT_VOICE, 1, true);
+    await this._speak('Ready.', DEFAULT_VOICE, 1);
     return { startMs, warmupMs: performance.now() - warming };
+  }
+
+  // What kokoro-js's generate_from_ids does, with the voice read from the
+  // extension instead of downloaded: the style vector for this many tokens,
+  // then one model call. Returns the waveform (Float32Array, 24 kHz).
+  async _generate(input_ids, voice, speed) {
+    const vectors = await voiceVectors(voice);
+    const offset = 256 * Math.min(Math.max(input_ids.dims.at(-1) - 2, 0), 509);
+    const { waveform } = await this.tts.model({
+      input_ids,
+      style: new Tensor('float32', vectors.slice(offset, offset + 256), [1, 256]),
+      speed: new Tensor('float32', [speed], [1])
+    });
+    return waveform.data;
   }
 
   _tokens(ids) {
@@ -189,20 +195,12 @@ export class KokoroEngine {
   }
 
   // One model call. Returns { audio: Float32Array, words: [{ text, start, end }] }
-  async _speak(text, voice, speed, warmup = false) {
+  async _speak(text, voice, speed) {
     const accent = voice[0];
     const phonemes = await toPhonemes(espeak, text, accent);
     const { input_ids } = this.tts.tokenizer(phonemes, { truncation: true });
     this.lastOutputs = null;
-    // Warm the GPU without a separate network request for the default voice.
-    if (warmup) {
-      const silenceStyle = new Tensor('float32', new Float32Array(256), [1, 256]);
-      const rate = new Tensor('float32', [speed], [1]);
-      await this.tts.model({ input_ids, style: silenceStyle, speed: rate });
-      return;
-    }
-    const result = await this.tts.generate_from_ids(input_ids, { voice, speed });
-    const audio = result.audio;
+    const audio = await this._generate(input_ids, voice, speed);
     const words = pageWords(text);
     let timed = [];
     const out = this.lastOutputs;

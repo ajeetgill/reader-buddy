@@ -2,15 +2,16 @@
 
 ## 1. Load the extension (once)
 
-1. Go to `chrome://extensions`.
-2. Turn on **Developer mode**.
-3. **Load unpacked** → choose the `extension` folder.
+1. Fetch the voice once (it's too large for git): `node tools/fetch-model.mjs`
+2. Go to `chrome://extensions`.
+3. Turn on **Developer mode**.
+4. **Load unpacked** → choose the `extension` folder.
 
 ## 2. Read something
 
 Select some text on a page and press play in the widget that appears. You can also right-click the selection → **Read with Reader Buddy**, or press **Alt+Shift+R**.
 
-The built-in voice (about 326 MB) starts downloading as soon as the extension is installed. If you press play before it has finished, the player shows the progress, and pressing play always starts the download if it isn't running. Interrupted downloads resume where they stopped. After that a read starts in a second or two.
+The natural voice is built into the extension (about 331 MB), so there is nothing to download and it works offline. The first read after Chrome starts takes a second or two longer, while the voice starts.
 
 ## Things to try
 

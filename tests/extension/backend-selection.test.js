@@ -8,9 +8,10 @@ const tick = (ms = 5) => new Promise(r => setTimeout(r, ms));
 
 function boot({
   engineLocation, serverUp, stored = {}, engineDelay = 0, healthDelay = 0, probeTimeout = 2000,
-  cached = false, openFailures = 0, unconnectedDocuments = 0, portTimeout = 15000
+  openFailures = 0, unconnectedDocuments = 0, portTimeout = 15000, oldDatabase = false
 }) {
-  const w = { tabs: [], sockets: [], enginePosts: [], documents: 0, closed: 0, serverUp, stored: { ...stored }, cacheDeletes: [] };
+  const w = { tabs: [], sockets: [], enginePosts: [], documents: 0, closed: 0, serverUp, stored: { ...stored },
+    cachesDeleted: [], databasesDeleted: [] };
   const ev = (set) => ({ addListener: set });
   let onMessage, onStorage, onConnect, onRemoved, onInstalled, onAlarm;
   // the offscreen document: connects a port as soon as it is created
@@ -66,11 +67,10 @@ function boot({
       if (!w.serverUp) throw new Error('refused');
       return { ok: true, json: async () => ({ status: 'ok' }) };
     },
-    caches: { match: async () => cached ? {} : undefined, delete: async () => true, has: async () => true,
-      open: async () => ({ delete: async (url) => { w.cacheDeletes.push(url); return true; } }) },
+    caches: { delete: async (name) => { w.cachesDeleted.push(name); return true; } },
     indexedDB: {
-      databases: async () => [],
-      deleteDatabase: () => { const request = {}; setTimeout(() => request.onsuccess(), 0); return request; }
+      databases: async () => oldDatabase ? [{ name: 'reader-buddy-model-downloads' }] : [],
+      deleteDatabase: (name) => { w.databasesDeleted.push(name); const request = {}; setTimeout(() => request.onsuccess(), 0); return request; }
     },
     AbortController, self: {} };
   vm.createContext(ctx);
@@ -125,8 +125,9 @@ function boot({
   const e = w.engineTts();
   console.log(ok(e.length === 1 && e[0].text === 'First.' && e[0].voice === 'af_bella' && e[0].requestId && w.serverTts().length === 0 && w.errors().length === 0),
     'Automatic, no server: the built-in voice reads, with no error message');
+  w.engineSays({ type: 'engine_status', state: 'starting', loaded: 0, total: 0, error: null });
   st = await w.ask('checkBackend');
-  console.log(ok(st.backend === 'browser' && st.status === 'ok' && st.engine.state === 'checking'), 'status says the built-in voice is starting');
+  console.log(ok(st.backend === 'browser' && st.status === 'ok' && st.engine.state === 'starting'), 'status says the built-in voice is starting');
   v = await w.ask('getVoices');
   console.log(ok(v.voices.length === 11 && v.voices[0].id === 'af_bella' && v.voices.every(x => x.engine === 'kokoro')), 'the built-in voice offers the same 11 Kokoro voices');
   w.engineSays({ type: 'engine_status', state: 'downloading', loaded: 50, total: 200 });
@@ -174,31 +175,17 @@ function boot({
   w.tabs.length = 0; w.read(1); await tick(20);
   console.log(ok(w.errors().length === 1 && /needs WebGPU/.test(w.errors()[0][1])), 'a browser that can\'t run the built-in voice gets a clear message');
 
-  // removing the downloaded voice closes the engine
-  w = boot({ serverUp: false }); await tick(20);
-  w.read(1); await tick(30);
-  const r = await w.ask('unloadEngine');
-  console.log(ok(r && r.ok && w.closed === 1 && w.documents === 0), 'the options page can close the engine (to remove the downloaded voice)');
-  // --- Downloading the voice before the first read
-  w = boot({ serverUp: false }); await tick(20);
-  await w.ask('unloadEngine');
-  console.log(ok(w.stored.voiceRemoved === true), 'removing the voice in Settings is remembered');
+  // --- Starting the voice before the first read (its files ship with the extension, D-009)
   w = boot({ engineLocation: 'browser', serverUp: false }); await tick(30);
-  console.log(ok(w.documents === 1 && w.enginePosts.some(m => m.type === 'prepare') && w.engineTts().length === 0),
-    'the service worker starts and the voice isn\'t downloaded: it starts downloading with no read');
-  w = boot({ engineLocation: 'browser', serverUp: false, stored: { voiceRemoved: true } }); await tick(30);
-  console.log(ok(w.documents === 0 && !w.enginePosts.length), 'after Remove downloaded voice, it isn\'t downloaded again by itself');
-  w.read(1); await tick(30);
-  console.log(ok(w.engineTts().length === 1 && !('voiceRemoved' in w.stored)),
-    'Play after Remove downloaded voice sends the read (which downloads the voice) and clears the removal (I5)');
-  w = boot({ engineLocation: 'browser', serverUp: false, stored: { voiceRemoved: true } }); await tick(20);
-  await w.ask('prepareEngine');
-  console.log(ok(!('voiceRemoved' in w.stored) && w.enginePosts.some(m => m.type === 'prepare')),
-    '"Download now" in Settings clears the removal preference and starts setup');
-  w = boot({ engineLocation: 'server', serverUp: false }); await tick(30);
-  console.log(ok(w.documents === 0 && !w.enginePosts.length), '"Local server": the built-in voice is never downloaded');
+  console.log(ok(w.documents === 0 && !w.enginePosts.length),
+    'an ordinary service worker start leaves the model unloaded (it starts on install, or on the first Play)');
+  w.install(); await tick(30);
+  console.log(ok(w.documents === 1 && w.enginePosts.map(m => m.type).join() === 'prepare' && w.engineTts().length === 0),
+    'install starts the voice, so the first read begins at once');
+  w = boot({ engineLocation: 'server', serverUp: false }); w.install(); await tick(30);
+  console.log(ok(w.documents === 0 && !w.enginePosts.length), '"Local server": the built-in voice is never started');
   w = boot({ engineLocation: 'browser', serverUp: false, engineDelay: 40 });
-  await tick(5);
+  w.install(); await tick(5);
   w.read(1, 'Stopped before connect.'); await tick(5);
   w.stop(1);
   w.read(2, 'Closed before connect.'); await tick(5);
@@ -208,38 +195,33 @@ function boot({
   console.log(ok(w.engineTts().map(m => m.text).join() === 'Replacement.' &&
     !w.enginePosts.some(m => m.type === 'cancel')), 'only the surviving request is sent after the engine connects');
   console.log(ok(w.enginePosts.map(m => m.type).join() === 'prepare,tts'),
-    'an early Play waits for automatic preparation to be dispatched first');
+    'an early Play waits for the install-time start to be dispatched first');
 
   w = boot({ serverUp: false, healthDelay: 40 });
-  await tick(5); w.set('server'); await tick(60);
-  console.log(ok(w.documents === 0), 'choosing Local server during automatic startup prevents the browser download');
+  w.install(); await tick(5); w.set('server'); await tick(60);
+  console.log(ok(w.documents === 0), 'choosing Local server during automatic startup keeps the built-in voice from starting');
 
   w = boot({ serverUp: false });
   w.install(); await tick(30);
   console.log(ok(w.enginePosts.map(m => m.type).join() === 'prepare' && w.documents === 1),
-    'fresh Automatic install and worker startup dispatch one preparation before Play');
-
-  w = boot({ engineLocation: 'browser', cached: true }); await tick(20);
-  console.log(ok(w.documents === 0), 'an ordinary worker start leaves a cached model unloaded');
-  w.install(); await tick(20);
-  console.log(ok(w.enginePosts.map(m => m.type).join() === 'prepare'), 'install warms a cached model');
+    'fresh Automatic install with no server dispatches one start before Play');
 
   w = boot({ engineLocation: 'browser', stored: { readerBuddyEnabled: false } });
   w.install(); await tick(20);
-  console.log(ok(w.documents === 0), 'a disabled extension does not download the built-in voice');
+  console.log(ok(w.documents === 0), 'a disabled extension does not start the built-in voice');
 
-  w = boot({ engineLocation: 'browser', openFailures: 1 }); await tick(20);
+  w = boot({ engineLocation: 'browser', openFailures: 1 }); w.install(); await tick(20);
   st = await w.ask('checkBackend');
   console.log(ok(st.engine.state === 'failed' && st.engine.error === 'Offscreen document busy'),
     'an offscreen startup failure is reported through voice status');
   w.alarm(); w.alarm(); await tick(20);
   console.log(ok(w.enginePosts.map(m => m.type).join() === 'prepare'), 'the alarm retries a failed automatic start once');
-  w.engineSays({ type: 'engine_status', state: 'failed', error: 'Download interrupted' });
+  w.engineSays({ type: 'engine_status', state: 'failed', error: 'WebGPU device lost' });
   w.alarm(); await tick(20);
   console.log(ok(w.enginePosts.length === 1), 'a second failure does not keep retrying automatically');
 
   w = boot({ engineLocation: 'browser', unconnectedDocuments: 1, portTimeout: 10 });
-  await tick(30);
+  w.install(); await tick(30);
   st = await w.ask('checkBackend');
   w.alarm(); await tick(30);
   console.log(ok(st.engine.state === 'failed' && w.closed === 1 && w.documents === 1
@@ -247,20 +229,21 @@ function boot({
     'retry replaces an offscreen document that never connected');
 
   w = boot({ serverUp: false, healthDelay: 100, probeTimeout: 20 });
-  await tick(40);
+  w.install(); await tick(40);
   console.log(ok(w.healthChecks === 1 && w.enginePosts.filter(m => m.type === 'prepare').length === 1),
     'a slow local probe is shared and falls back at the startup deadline');
 
-  // --- Leftovers from the fp16 voice (D-001) are removed at startup
-  w = boot({ engineLocation: 'browser', stored: { voiceFP16FailedRevision: 'x', voiceFP32ApprovedRevision: 'x' } }); await tick(20);
-  console.log(ok(!('voiceFP16FailedRevision' in w.stored) && !('voiceFP32ApprovedRevision' in w.stored) &&
-    w.cacheDeletes.some(url => url.endsWith('/onnx/model_fp16.onnx'))),
-    'startup deletes the unused fp16 model file and its settings');
+  // --- What earlier versions downloaded is freed at startup (D-009)
+  w = boot({ engineLocation: 'browser', oldDatabase: true,
+    stored: { voiceRemoved: true, voiceSetupTimings: {}, voiceFP16FailedRevision: 'x', voiceFP32ApprovedRevision: 'x', engineLocation: 'browser' } });
+  await tick(20);
+  console.log(ok(['reader-buddy-models', 'transformers-cache', 'kokoro-voices'].every(n => w.cachesDeleted.includes(n)) &&
+    w.databasesDeleted.join() === 'reader-buddy-model-downloads'),
+    'startup deletes the caches and partial downloads earlier versions used for the voice');
+  console.log(ok(['voiceRemoved', 'voiceSetupTimings', 'voiceFP16FailedRevision', 'voiceFP32ApprovedRevision'].every(k => !(k in w.stored)) &&
+    w.stored.engineLocation === 'browser'), 'and the settings they stored, keeping the user\'s own');
   st = await w.ask('getBuiltInVoiceStatus');
-  console.log(ok(st.cachedBytes === 0 && !('needsCompatibleVoice' in st)), 'voice status reports only the fp32 model');
-  w = boot({ engineLocation: 'browser', cached: true }); await tick(20);
-  st = await w.ask('getBuiltInVoiceStatus');
-  console.log(ok(st.cachedBytes === 325532171), 'a downloaded fp32 model is reported with its size');
+  console.log(ok(st.state === 'idle' && st.bytes === 331280465), 'Settings learns the voice is built in, and its size');
 
   process.exit(0);
 })();

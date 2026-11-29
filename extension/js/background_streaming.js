@@ -7,10 +7,6 @@ if (typeof importScripts === 'function') {
   importScripts('engine/model-catalog.js', 'backends/server-backend.js', 'backends/browser-backend.js');
 }
 
-let voiceRemoval = null;
-
-// Settings an earlier version stored for its fp16 voice (D-001); removed at startup
-const OBSOLETE_VOICE_KEYS = ['voiceFP16FailedRevision', 'voiceFP32ApprovedRevision'];
 
 let pendingRequests = new Map(); // Track pending TTS requests
 let streamingSessions = new Map(); // Track active streaming sessions
@@ -131,10 +127,6 @@ const serverBackend = createServerBackend({
 const browserBackend = createBrowserBackend({
   onEvent: handleBackendEvent,
   onEngineStatus(status) {
-    // Settings shows where the last setup's time went (D-003)
-    if (status.state === 'ready' && status.timings) {
-      chrome.storage.local.set({ voiceSetupTimings: status.timings }).catch(() => {});
-    }
     for (const [requestId, request] of pendingRequests) {
       if (request.backend === browserBackend && !streamingSessions.has(requestId)) {
         sendBrowserProgress(request.tabId, requestId, status);
@@ -429,17 +421,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     });
     return true; // Keep message channel open for async response
   } else if (request.action === 'getBuiltInVoiceStatus') {
-    builtInVoiceStatus().then(sendResponse, () => sendResponse({ state: 'idle' }));
-    return true;
-  } else if (request.action === 'prepareEngine') {
-    prepareVoiceFromSettings().then(
-      () => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
-    return true;
-  } else if (request.action === 'unloadEngine') {
-    voiceRemoval ||= removeDownloadedVoice().finally(() => { voiceRemoval = null; });
-    voiceRemoval.then(
-      () => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
-    return true;
+    // Settings: is the built-in voice running? (Its files ship with the extension.)
+    sendResponse({ ...browserBackend.engineStatus(), bytes: ReaderBuddyModels.voiceBytes });
   } else if (request.action === 'stopReading') {
     // Content script already stopped its audio; cancel server-side work.
     // (No stopAudio echo back to the tab — that would loop.)
@@ -452,13 +435,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 function startRead(request, requestId, read) {
   const backend = activeBackend();
   read.backend = backend;
-  if (backend === browserBackend && voiceRemoval) {
-    handleErrorResponse({ requestId, error: 'The built-in voice is being removed. Try again when it finishes.' });
-    return;
-  }
-  // Pressing Play with the built-in voice is consent to download it again,
-  // even after "Remove downloaded voice" (AGENTS.md I5)
-  if (backend === browserBackend) chrome.storage.local.remove('voiceRemoved').catch(() => {});
   if (engineLocation === 'auto' && backend !== serverBackend) serverBackend.start();
   if (!backend.isReady()) {
     const error = backend === serverBackend
@@ -493,34 +469,6 @@ function startRead(request, requestId, read) {
   }
 }
 
-async function prepareVoiceFromSettings() {
-  await voiceRemoval;
-  await chrome.storage.local.remove('voiceRemoved');
-  await browserBackend.prepare();
-}
-
-async function builtInVoiceStatus() {
-  const [downloaded, databases] = await Promise.all([
-    ReaderBuddyModels.isDownloaded(), indexedDB.databases().catch(() => [])
-  ]);
-  return { ...browserBackend.engineStatus(), cachedBytes: downloaded ? ReaderBuddyModels.model.bytes : 0,
-    hasCheckpoints: databases.some(db => db.name === ReaderBuddyModels.checkpointDatabase) };
-}
-
-async function removeDownloadedVoice() {
-  await chrome.storage.local.set({ voiceRemoved: true });
-  await browserBackend.unload();
-  await Promise.all([
-    chrome.storage.local.remove(OBSOLETE_VOICE_KEYS),
-    ...[ReaderBuddyModels.cacheName, ReaderBuddyModels.legacyCacheName, 'kokoro-voices'].map(name => caches.delete(name)),
-    new Promise((resolve, reject) => {
-      const request = indexedDB.deleteDatabase(ReaderBuddyModels.checkpointDatabase);
-      request.onsuccess = resolve;
-      request.onerror = () => reject(request.error);
-    })
-  ]);
-}
-
 // Keep service worker alive
 chrome.alarms.create('keepAlive', { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener((alarm) => {
@@ -531,15 +479,18 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   }
 });
 
-// ---- Downloading the built-in voice before the first read ----
-const VOICE_PREPARATION_SETTINGS = ['engineLocation', 'voiceRemoved', 'readerBuddyEnabled'];
+// ---- Starting the built-in voice before the first read ----
+// Its files ship with the extension (D-009), so this only loads the model (a
+// second or two), and only after an install or update, or after switching to
+// the built-in voice, so the first read then starts at once. Otherwise the
+// model starts on the first Play, which keeps its memory free until needed.
+const VOICE_PREPARATION_SETTINGS = ['engineLocation', 'readerBuddyEnabled'];
 let preparationTask = null;
-let warmCachedVoice = false;
 let automaticPreparationAttempted = false;
 let preparationRetried = false;
 
 function autoPreparationEnabled(settings) {
-  return !voiceRemoval && settings.readerBuddyEnabled !== false && settings.engineLocation !== 'server' && !settings.voiceRemoved;
+  return settings.readerBuddyEnabled !== false && settings.engineLocation !== 'server';
 }
 
 async function canAutoPrepareVoice() {
@@ -547,30 +498,25 @@ async function canAutoPrepareVoice() {
   return autoPreparationEnabled(settings) && (settings.engineLocation === 'browser' || !serverBackend.isReady());
 }
 
-function prepareBuiltInVoice(reason, { evenIfDownloaded = false, retry = false } = {}) {
-  warmCachedVoice ||= evenIfDownloaded;
+function prepareBuiltInVoice(reason, { retry = false } = {}) {
   if (preparationTask) return preparationTask;
-  // Install/update and worker startup can happen together. Only install/update
-  // warms an already downloaded model.
   preparationTask = (async () => {
     const settings = await chrome.storage.local.get(VOICE_PREPARATION_SETTINGS);
     if (!autoPreparationEnabled(settings)) return;
+    // Automatic: if the local server is running, it reads, and this isn't needed
     if (settings.engineLocation !== 'browser' && await serverBackend.waitForStartup()) return;
-    const cached = await ReaderBuddyModels.isDownloaded();
-    if (cached && (retry || !warmCachedVoice)) return;
     if (!(await canAutoPrepareVoice())) return;
     const state = browserBackend.engineStatus().state;
     if (state !== 'idle' && state !== 'failed') return;
     if (retry && state !== 'failed') return;
     automaticPreparationAttempted = true;
     if (retry) preparationRetried = true;
-    console.log(`Built-in voice: preparing it now (${reason})`);
+    console.log(`Built-in voice: starting it now (${reason})`);
     await browserBackend.prepare(canAutoPrepareVoice);
   })().catch(error => {
-    console.warn('Built-in voice: could not check automatic preparation:', error);
+    console.warn('Built-in voice: could not start it ahead of the first read:', error);
   }).finally(() => {
     preparationTask = null;
-    warmCachedVoice = false;
   });
   return preparationTask;
 }
@@ -583,8 +529,8 @@ chrome.runtime.onInstalled.addListener((details) => {
     console.log('Reader Buddy updated!');
   }
   
-  // Install or update: download the voice and load it, so the first read starts quickly
-  if (details.reason === 'install' || details.reason === 'update') prepareBuiltInVoice(details.reason, { evenIfDownloaded: true });
+  // Install or update: start the voice now, so the first read starts at once
+  if (details.reason === 'install' || details.reason === 'update') prepareBuiltInVoice(details.reason);
 
   // Context menu items (removeAll first: they survive extension updates)
   chrome.contextMenus.removeAll(() => {
@@ -606,40 +552,26 @@ chrome.runtime.onInstalled.addListener((details) => {
   });
 });
 
-chrome.runtime.onStartup?.addListener(() => prepareBuiltInVoice('Chrome started'));
-
-// Free the files and settings earlier versions left behind: the fp16 model
-// (D-001) and its partial downloads. Idempotent and cheap, so it runs every
-// time the service worker starts.
-async function cleanupObsoleteModels() {
-  const { obsoleteURLs, cacheName, checkpointDatabase } = ReaderBuddyModels;
-  await chrome.storage.local.remove(OBSOLETE_VOICE_KEYS).catch(() => {});
-  if (await caches.has(cacheName).catch(() => false)) {
-    const cache = await caches.open(cacheName);
-    for (const url of obsoleteURLs) {
-      if (await cache.delete(url).catch(() => false)) console.log('Built-in voice: removed an unused model file', url);
-    }
+// Earlier versions downloaded the voice into browser storage; it now ships
+// inside the extension (D-009). Delete what they left behind (about 330 MB
+// for anyone who had it). Idempotent and cheap, so it runs whenever the
+// service worker starts.
+async function cleanupOldVoiceStorage() {
+  const { caches: cacheNames, databases, settings } = ReaderBuddyModels.oldStorage;
+  await chrome.storage.local.remove(settings).catch(() => {});
+  for (const name of cacheNames) {
+    if (await caches.delete(name).catch(() => false)) console.log('Built-in voice: freed storage used by an earlier version:', name);
   }
-  const databases = await indexedDB.databases().catch(() => []);
-  if (!databases.some(db => db.name === checkpointDatabase)) return;
-  await new Promise(resolve => {
-    const request = indexedDB.open(checkpointDatabase);
-    request.onerror = () => resolve();
-    request.onsuccess = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains('chunks')) { db.close(); resolve(); return; }
-      const tx = db.transaction('chunks', 'readwrite');
-      for (const url of obsoleteURLs) {
-        tx.objectStore('chunks').delete(IDBKeyRange.bound([url, 0], [url, Number.MAX_SAFE_INTEGER]));
-      }
-      tx.oncomplete = tx.onabort = () => { db.close(); resolve(); };
-    };
-  });
+  const existing = await indexedDB.databases().catch(() => []);
+  for (const name of databases) {
+    if (!existing.some(db => db.name === name)) continue;
+    await new Promise(resolve => {
+      const request = indexedDB.deleteDatabase(name);
+      request.onsuccess = request.onerror = request.onblocked = () => resolve();
+    });
+  }
 }
-cleanupObsoleteModels().catch(error => console.warn('Built-in voice: could not remove unused files:', error));
-
-// Reloading an unpacked extension can start a worker without an install event.
-prepareBuiltInVoice('service worker started');
+cleanupOldVoiceStorage().catch(error => console.warn('Built-in voice: could not free old storage:', error));
 
 // Handle keyboard shortcut commands
 chrome.commands.onCommand.addListener((command, tab) => {

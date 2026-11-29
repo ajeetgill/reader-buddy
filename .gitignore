@@ -29,6 +29,9 @@ Thumbs.db
 # Logs
 *.log
 
+# The natural voice's files (about 330 MB; fetched by tools/fetch-model.mjs, packaged with the extension)
+extension/models/
+
 # Extension build
 extension.zip
 extension.crx
@@ -52,7 +55,6 @@ Start Reader Buddy.command
 
 # Test dependencies and outputs
 tests/node_modules/
-tests/.voice-profile/
 tests/voice/out/
 
 # Packaged extension

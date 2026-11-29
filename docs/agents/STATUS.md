@@ -2,7 +2,7 @@
 
 > **Update this file at the start and end of every work session** (see AGENTS.md). Keep it short and current. Move finished detail to git history and settled questions to DECISIONS.md.
 
-- **Last updated:** 2026-11-28 · Claude Code · branch `fix/voice-quality-and-download` (steps 0–6 done; 7 waits for the user)
+- **Last updated:** 2026-11-28 · Claude Code · branch `fix/voice-quality-and-download` (second round A–E done; waiting for the user's check, then the merge)
 - **Current goal (second round, the user's feedback of 2026-11-28):**
   - Fix the replay-cache error.
   - Remove the system-voice fallback: the user doesn't want it.
@@ -20,15 +20,23 @@
   - `CachedAudioData.from()` rebuilds entries read back from IndexedDB. The bug dates from July 2025: every replay after a reload failed and the audio was generated again.
   - `tests/extension/audio-cache.test.js` fails on the old code and passes on the new.
 - [x] **B. System-voice fallback reverted** (`git revert 787c3dd`). The `tts` permission is gone. D-004 is superseded by D-009, which comes with step C.
-- [ ] **C. Bundle the voice:**
-  - the voice files live in `extension/models/kokoro/` (gitignored)
-  - `tools/fetch-model.mjs` fetches them
-  - the engine loads from the package; all download code is deleted
-  - startup frees the old caches
-- [ ] **D. Tests and guards:**
-  - invariants: no Hugging Face URLs at runtime; model files match the catalog
-  - the voice test runs with networking blocked
-- [ ] **E. Docs:** privacy, store listing, README, QUICKSTART, AGENTS, D-009. Then `test:release`, packaging, and the user's check before merging.
+- [x] **C. The voice is bundled** (D-009):
+  - The voice files are in `extension/models/kokoro/`: 15 files, 331 MB, gitignored.
+  - `tools/fetch-model.mjs` puts them in place (`--verify` only checks).
+  - `kokoro.js` reads the model and voices from the package. kokoro-js's `generate_from_ids` is replaced by `_generate`, which does the same with the packaged voice.
+  - Deleted: `model-download.js`, `setup-retry.js`, and Settings' Download, Remove and Last-setup controls.
+  - Startup runs `cleanupOldVoiceStorage()`.
+  - The model starts ahead of time only after an install or update. Otherwise it starts on the first Play.
+- [x] **D. Tests and guards:**
+  - The invariants test also checks I5 (no Hugging Face addresses in `extension/js`), the catalog's hashes, and that the fetched files match.
+  - The voice test runs with every network lookup blocked.
+  - `package-extension.sh` refuses to package without the voice files.
+- [x] **E. Docs:** README, QUICKSTART, privacy (the voice makes no network requests), store listing, AGENTS, D-009. D-003, D-004 and D-007 are superseded.
+- [ ] **F. Waiting on the user.** **Next action:** the user checks in Chrome, then merge `fix/voice-quality-and-download` into `main`.
+  1. Reload the extension at `chrome://extensions`. Its folder now holds the voice files.
+  2. Read a paragraph: no "Downloading voice", and the audio is clean.
+  3. Reload the page and read the same paragraph: it replays from the cache, with no error in `chrome://extensions`.
+  4. Settings → Voice engine says "built into the extension (about 331 MB) · ready".
 
 ## First round
 
@@ -73,11 +81,21 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 
 ## Known issues
 
-- Fixed in step 2 but not yet confirmed by ear: the noisy voice (fp16), and noisy audio in websites' replay caches (cache version 2 makes it miss). Confirm by listening (step 4's WAVs, or reloading the extension).
-- On a slow connection the first download takes minutes: 326 MB at 1–3 MB/s is 2–5 min or more. The code isn't the cause (D-007), and q8 isn't a usable smaller model (D-008). Step 6 (speak at once with the system voice) addresses it.
+- Bundling has two costs the user accepted:
+  - Installing from the store takes as long as downloading about 315 MB.
+  - Each update may re-download the whole package. Release updates in batches (D-009).
+- On the first read after Chrome starts, the voice takes a second or two to start.
+- Browsers without WebGPU can't run the built-in voice. They get a clear message pointing to the local server.
+- The noise fix (fp32) was confirmed by the user on 2026-11-28: "The sound does work".
 
 ## Last verification
 
+- 2026-11-28, second round:
+  - `npm run test:release`: 31 files, 283 checks, 0 skipped.
+  - `npm run test:voice` with the network blocked: ready in 2 s, every sentence at 1.00× of the fp32 baseline, 6.2× real time.
+  - `tools/package-extension.sh`: a 314,997,591-byte ZIP. It refuses to package without the voice files.
+  - The unpacked ZIP in a fresh profile with no network passes the voice test. Its Settings show "built into the extension (about 331 MB) · ready".
+  - `node tools/fetch-model.mjs` took 3:08 for 331 MB on 2026-11-28, about 1.8 MB/s. It's a one-time developer step.
 - 2026-11-28, end of session: `cd tests && npm run test:release` passed every group: 32 files, 333 checks, 0 skipped.
   - Environment: Python Playwright 1.65.1 in a scratch venv, with `READER_BUDDY_BROWSER_PYTHON` pointing at it and `PLAYWRIGHT_BROWSERS_PATH` pointing at its Chromium build 1254. The scratch venv is temporary.
   - To run the browser and voice tests again, install Playwright somewhere lasting: `python3 -m venv ~/.venvs/rb-tests && ~/.venvs/rb-tests/bin/pip install playwright==1.65.1 && ~/.venvs/rb-tests/bin/python -m playwright install chromium`, then set `READER_BUDDY_BROWSER_PYTHON=~/.venvs/rb-tests/bin/python`.
@@ -101,6 +119,10 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 - The replay cache lives in each website's origin, so "Clear cache" only clears the current site.
 
 ## Roadmap (after the current goal)
+
+- **From the bundling work:**
+  - A smaller fp32-quality model would shrink the package and every update. q8 was rejected (D-008). The option left is a converted model with fp16-stored weights and fp32 arithmetic, about 163 MB; that needs the user's decision on where to host it.
+  - A voice for browsers without WebGPU.
 
 Moved from `NEXT_STEPS.md`, which was gitignored.
 

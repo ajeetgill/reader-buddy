@@ -9,27 +9,30 @@ test can't catch that.
     python browser/voice-quality.test.py --record   # re-record the baseline (see below)
     READER_BUDDY_EXTENSION=<copy> python browser/voice-quality.test.py --compare
                                     # judge a candidate model against the fp32 baseline
+                                    # (add --online for an old build that downloads its voice)
 
-The first run downloads the model (about 326 MB) into tests/.voice-profile/;
-later runs reuse it. WAV files of every sentence go to tests/voice/out/ so a
-person can listen.
+The voice ships inside the extension (D-009), so its files must be in
+extension/models/ (run `node tools/fetch-model.mjs` once). Chromium runs with
+every network lookup blocked, which proves the built-in voice needs no
+network. WAV files of every sentence go to tests/voice/out/ so a person can
+listen.
 
 Re-record the baseline (--record) only after a deliberate model change that
 the user approved by listening. The baseline names the model it was made with,
 and the test refuses to compare against a different one.
 """
-import asyncio, base64, json, os, sys, time, wave
+import asyncio, base64, json, os, sys, tempfile, time, wave
 from pathlib import Path
 from playwright.async_api import async_playwright
 
 HERE = Path(__file__).resolve().parent
 TESTS = HERE.parent
 EXT = Path(os.environ.get('READER_BUDDY_EXTENSION', TESTS.parent / 'extension')).resolve()
-PROFILE = TESTS / '.voice-profile'
 OUT = TESTS / 'voice' / 'out'
 BASELINE = TESTS / 'fixtures' / 'voice-quality-baseline.json'
 RECORD = '--record' in sys.argv
 COMPARE = '--compare' in sys.argv   # compare even if the model differs from the baseline's
+ONLINE = '--online' in sys.argv     # allow the network (only for old builds that download the voice)
 
 # The sentences the November 2026 engine spike measured (spike/results)
 SENTENCES = [
@@ -116,16 +119,22 @@ def write_wav(path, chunks):
         for c in chunks: w.writeframes(base64.b64decode(c))
 
 async def main():
+    if not ONLINE and not (EXT / 'models' / 'kokoro' / 'onnx' / 'model.onnx').exists():
+        print('FAIL the voice files are not in extension/models/ → run: node tools/fetch-model.mjs')
+        return
     OUT.mkdir(parents=True, exist_ok=True)
+    args = [f'--disable-extensions-except={EXT}', f'--load-extension={EXT}',
+            '--enable-unsafe-webgpu', '--enable-gpu', '--use-angle=metal']
+    if not ONLINE:
+        args.append('--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost')   # no network at all
     async with async_playwright() as p:
-        ctx = await p.chromium.launch_persistent_context(str(PROFILE), headless=True, channel='chromium',
-            args=[f'--disable-extensions-except={EXT}', f'--load-extension={EXT}',
-                  '--enable-unsafe-webgpu', '--enable-gpu', '--use-angle=metal'])
+        ctx = await p.chromium.launch_persistent_context(tempfile.mkdtemp(prefix='rb-voice-'), headless=True,
+            channel='chromium', args=args)
         try:
             sw = ctx.service_workers[0] if ctx.service_workers else await ctx.wait_for_event('serviceworker')
             await sw.evaluate("chrome.storage.local.set({ engineLocation: 'browser' })")
             # (older versions had several models: then the engine says which it loaded)
-            model = await sw.evaluate("(({ model: m = {} }) => ({ file: m.file || null, sha256: m.sha256 || null, dtype: m.dtype || null }))(ReaderBuddyModels)")
+            model = await sw.evaluate("(({ model: m = {}, dtype }) => ({ file: m.path || m.file || null, sha256: m.sha256 || null, dtype: dtype || m.dtype || null }))(ReaderBuddyModels)")
             await sw.evaluate("browserBackend.prepare()")
             started = time.time()
             while True:
@@ -135,7 +144,7 @@ async def main():
                 await asyncio.sleep(0.5)
             model['dtype'] = model['dtype'] or st.get('model')
             model['file'] = model['file'] or f"the {model['dtype']} model"
-            print(ok(st['state'] == 'ready'), f"the real voice ({model['dtype']}, {model['file']}) starts on WebGPU: {st['state']}"
+            print(ok(st['state'] == 'ready'), f"the real voice ({model['dtype']}, {model['file']}) starts on WebGPU{'' if ONLINE else ' with no network'}: {st['state']}"
                   f"{' — ' + str(st.get('error')) if st.get('error') else ''} ({time.time() - started:.0f} s)")
             if st['state'] != 'ready':
                 return

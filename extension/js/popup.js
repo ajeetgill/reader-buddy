@@ -45,7 +45,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       const engine = response.engine || {};
       switch (engine.state) {
         case 'ready':       return ['Built-in voice ready', true];
-        case 'downloading': return [`Downloading the voice… ${engine.total ? Math.floor(100 * engine.loaded / engine.total) + '%' : ''}`.trim(), true];
         case 'starting':    return ['Starting the voice…', true];
         case 'unsupported': return ['This browser can\'t run the built-in voice', false];
         case 'failed':      return ['The built-in voice couldn\'t start', true];   // pressing play tries again
@@ -64,8 +63,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     statusDiv.className = `status ${usable ? 'ok' : 'error'}`;
     readButton.disabled = !usable;
     pageButton.disabled = !usable;
-    // Keep the download / start-up progress current while the popup is open
-    const busy = response && response.engine && ['downloading', 'starting'].includes(response.engine.state);
+    // Keep the start-up status current while the popup is open
+    const busy = response && response.engine && response.engine.state === 'starting';
     clearTimeout(statusTimer);
     statusTimer = setTimeout(refreshStatus, busy ? 700 : 4000);
   }

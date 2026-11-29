@@ -337,16 +337,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     case 'connectionStatus':
       updateConnectionStatus(request.connected, request.backend);
       break;
-    // The built-in voice is downloading or starting: say so while a read is waiting for it
+    // The built-in voice is starting: say so while a read is waiting for it
     case 'engineStatus':
       if (request.requestId !== activeReadId || !extensionEnabled || !floatingWidget ||
           audioState !== AudioState.LOADING) break;
-      if (request.state === 'ready') {
-        showStatus('Generating speech...');
-      } else {
-        const progress = ReaderBuddyModels.progressText(request);
-        if (progress) showStatus(progress);
-      }
+      if (request.state === 'ready') showStatus('Generating speech...');
+      else if (request.state === 'starting') showStatus('Starting the voice...');
       break;
     case 'connectionFailed':
       updateConnectionStatus(false);

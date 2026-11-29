@@ -1,6 +1,6 @@
 // Stand-in for extension/js/engine/engine-worker.js in the real-browser test:
 // the same messages and the real chunking and streaming code, but a tone
-// instead of the Kokoro model (so nothing is downloaded).
+// instead of the Kokoro model (so the test needs no voice files).
 import { streamRead } from './stream.js';
 
 const engine = {
@@ -21,7 +21,7 @@ let loading;
 
 function prepare() {
   loading ??= (async () => {
-    setStatus({ state: 'downloading', loaded: 50, total: 100 });
+    setStatus({ state: 'starting', loaded: 0, total: 0 });
     await new Promise(resolve => setTimeout(resolve, 500));
     setStatus({ state: 'ready', loaded: 100, total: 100 });
   })();

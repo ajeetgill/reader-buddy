@@ -64,7 +64,7 @@ function createBrowserBackend(hooks) {
       void chrome.runtime.lastError;
       if (port !== p) return;
       port = null;
-      if (['checking', 'starting', 'downloading'].includes(engineStatus.state)) {
+      if (engineStatus.state === 'starting') {
         reportStartFailure(new Error('The voice engine disconnected while starting'));
       }
       hooks.onDisconnect?.();
@@ -140,7 +140,7 @@ function createBrowserBackend(hooks) {
 
     getVoices() { return Promise.resolve(BROWSER_VOICES); },
 
-    // Start downloading / loading the model before the first read
+    // Start the model before the first read (its files ship with the extension)
     async prepare(canPrepare = () => true) {
       const canStart = () => ['idle', 'failed'].includes(engineStatus.state);
       if (!canStart()) return;
@@ -149,7 +149,7 @@ function createBrowserBackend(hooks) {
         const connectedPort = await enginePort();
         if (!(await canPrepare()) || !canStart() || currentGeneration !== generation) return;
         connectedPort.postMessage({ type: 'prepare' });
-        setEngineStatus({ state: 'checking', loaded: 0, total: 0, error: null });
+        setEngineStatus({ state: 'starting', loaded: 0, total: 0, error: null });
       } catch (error) {
         if (currentGeneration === generation) reportStartFailure(error);
       }

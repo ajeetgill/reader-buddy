@@ -114,18 +114,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     savePrefs({ initialPlaybackDelay: parseInt(delayEl.value) });
   });
 
-  // ---- Voice engine: where it runs, and the built-in voice's downloaded files ----
+  // ---- Voice engine: where it runs, and whether the built-in voice is running ----
   const locationEl = document.getElementById('engine-location');
   const hintEl     = document.getElementById('engine-hint');
   const statusEl   = document.getElementById('engine-status');
-  const downloadEl = document.getElementById('engine-download');
-  const removeEl   = document.getElementById('engine-remove');
-  const lastSetupEl = document.getElementById('engine-last-setup');
-  // Sizes come from the model catalog so they can't drift from the real file (D-002)
-  const modelMB = Math.round(ReaderBuddyModels.model.bytes / 1e6);
+  // The size comes from the model catalog so it can't drift from the real files (D-002)
+  const voiceMB = Math.round(ReaderBuddyModels.voiceBytes / 1e6);
   const HINTS = {
     auto: 'Uses the Reader Buddy local server when it is running, and the built-in voice otherwise.',
-    browser: `Always uses the built-in voice. Nothing to install; the voice (about ${modelMB} MB) is downloaded once.`,
+    browser: 'Always uses the built-in voice. It comes with the extension, so there is nothing to install or download.',
     server: 'Always uses the Reader Buddy local server, which you install and start yourself. See the README.'
   };
   const { engineLocation } = await chrome.storage.local.get(['engineLocation']);
@@ -139,57 +136,21 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   let engineTimer = null;
-  let changing = false;
-  let errorMessage = '';
   async function refreshEngine() {
     let engine = { state: 'idle' };
     try {
       engine = await chrome.runtime.sendMessage({ action: 'getBuiltInVoiceStatus' }) || engine;
     } catch {}
-    const size = engine.cachedBytes ? ` (${Math.round(engine.cachedBytes / 1e6)} MB on this computer)` : '';
-    const text = {
-      ready: engine.saved === false ? 'Voice ready for this session. Chrome could not save the download.' : `Voice ready${size}`,
-      unsupported: 'The built-in voice needs WebGPU.',
-      failed: engine.error || 'The built-in voice could not start.'
-    }[engine.state] || (engine.cachedBytes ? `Voice downloaded${size}` : `Not downloaded yet (about ${modelMB} MB)`);
-    statusEl.textContent = errorMessage || ReaderBuddyModels.progressText(engine) || text;
-    const busy = changing || ['checking', 'downloading', 'starting'].includes(engine.state);
-    downloadEl.textContent = engine.state === 'failed' ? 'Try again' : 'Download now';
-    downloadEl.style.display = !busy && engine.state !== 'unsupported' &&
-      ((!engine.cachedBytes && engine.state === 'idle') || engine.state === 'failed') ? '' : 'none';
-    removeEl.style.display = engine.cachedBytes || engine.hasCheckpoints || busy ? '' : 'none';
-    removeEl.disabled = changing;
-    // Where the last setup's time went, to tell a slow network from a slow computer
-    const { voiceSetupTimings: timings } = await chrome.storage.local.get('voiceSetupTimings');
-    lastSetupEl.hidden = !timings;
-    if (timings) {
-      const when = new Date(timings.finishedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-      lastSetupEl.textContent = `Last setup (${when}): ${ReaderBuddyModels.setupSummary(timings)}`;
-    }
+    const builtIn = `Natural voice: built into the extension (about ${voiceMB} MB)`;
+    statusEl.textContent = {
+      ready: `${builtIn} · ready`,
+      starting: `${builtIn} · starting…`,
+      unsupported: "This browser can't run the built-in voice (it needs WebGPU). Use the local server instead.",
+      failed: `The built-in voice couldn't start: ${engine.error || 'unknown error'}`
+    }[engine.state] || `${builtIn} · starts when you press play`;
     clearTimeout(engineTimer);
-    engineTimer = setTimeout(refreshEngine, busy ? 700 : 5000);
+    engineTimer = setTimeout(refreshEngine, engine.state === 'starting' ? 700 : 5000);
   }
 
-  async function changeVoice(message) {
-    if (changing) return;
-    changing = true;
-    errorMessage = '';
-    statusEl.textContent = message.action === 'unloadEngine' ? 'Removing downloaded voice…' : 'Checking voice download…';
-    for (const button of [downloadEl, removeEl]) button.disabled = true;
-    try {
-      if (!(await chrome.runtime.sendMessage(message))?.ok) throw new Error('Voice change failed');
-    } catch {
-      errorMessage = message.action === 'unloadEngine'
-        ? 'Could not remove all voice files. Try again.'
-        : 'Could not start voice setup. Try again.';
-    } finally {
-      changing = false;
-      for (const button of [downloadEl, removeEl]) button.disabled = false;
-      refreshEngine();
-    }
-  }
-
-  downloadEl.addEventListener('click', () => changeVoice({ action: 'prepareEngine' }));
-  removeEl.addEventListener('click', () => changeVoice({ action: 'unloadEngine' }));
   refreshEngine();
 });

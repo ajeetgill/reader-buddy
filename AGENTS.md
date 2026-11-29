@@ -9,13 +9,14 @@ This file is for any agent working on this repository: Claude Code, Codex, Curso
 3. Read [`docs/agents/DECISIONS.md`](docs/agents/DECISIONS.md) before you change anything it covers. Each decision records why it was made and what evidence would justify changing it.
 4. Run `git status` and `git log --oneline -5`. If there is uncommitted work you didn't make, stop and ask the user. Don't build on top of it or discard it.
 5. Run the fast tests to confirm the baseline: `cd tests && npm test`.
+6. If you will load the extension or run the voice test, check the voice files are in place: `node tools/fetch-model.mjs --verify`. If they aren't, run it without `--verify` (about 331 MB, once).
 
 ## What Reader Buddy is
 
 A Chrome extension (Manifest V3) that reads selected text, whole articles, PDFs and Word documents aloud, with word-by-word highlighting.
 
 Speech is generated **on the user's own computer** in one of two ways:
-- **Built-in voice:** Kokoro-82M running inside Chrome on WebGPU.
+- **Built-in voice:** Kokoro-82M running inside Chrome on WebGPU. Its files **ship inside the extension**, so nothing is downloaded at runtime (D-009).
 - **Optional local server:** Python in `backend/`.
 
 Nothing the user reads is sent anywhere.
@@ -26,13 +27,13 @@ Nothing the user reads is sent anywhere.
 content scripts (every page and reader.html)          service worker                 offscreen document
   widget-ui.js        player UI                 ┌──> background_streaming.js  ─────>  engine/offscreen.js
   audio-playback.js   read flow, chunk queue    │    routing, chosen backend,          │ starts
-  streaming-audio-player.js  PCM playback       │    voice download preparation        v
+  streaming-audio-player.js  PCM playback       │    voice start-up, old-storage cleanup v
   word-sync.js        word highlighting         │    backends/browser-backend.js   engine/engine-worker.js (Web Worker)
   audio-cache-manager.js  replay cache (IDB,    │    backends/server-backend.js      kokoro.js       model load and synthesis
                       per website origin)       │         │                          stream.js       text -> stream messages
   content.js          messages, selection  ─────┘         │ ws://localhost:8001        text-chunker.js, phonemes.js, timings.js
-                                                          v                            model-catalog.js  pinned model files
-                                                backend/server_streaming.py            model-download.js resumable download
+                                                          v                            model-catalog.js  pinned voice files
+                                                backend/server_streaming.py            reads models/kokoro/ (in the package)
                                                 (health: http://localhost:8000/health)
 ```
 
@@ -42,7 +43,11 @@ content scripts (every page and reader.html)          service worker            
   3. The backend sends back `stream_start` → `audio_chunk`… (base64 PCM16 at 24 kHz, plus word timings in seconds) → `stream_end`, or `stream_cancelled` or `error`.
   4. These are relayed to the tab as `streamStart` / `audioChunk` / `streamEnd`.
 - **Both backends send identical messages** (`stream.js` is a port of `handle_tts_streaming` in `server_streaming.py`).
-- **Built-in voice status** (`engine_status`, relayed to the tab as `engineStatus`) goes through `idle` → `checking` → `downloading` → `starting` → `ready`, or ends in `unsupported` (no WebGPU) or `failed`.
+- **Built-in voice status** (`engine_status`, relayed to the tab as `engineStatus`) goes through `idle` → `starting` → `ready`, or ends in `unsupported` (no WebGPU) or `failed`.
+- **The voice files** (`extension/models/kokoro/`, 15 files, about 331 MB) are gitignored because they are too large for git:
+  - `tools/fetch-model.mjs` downloads them from a pinned revision and checks each SHA-256.
+  - `tools/package-extension.sh` refuses to package without them.
+  - In the engine, `kokoro.js` reads the model through transformers.js's custom cache, and each voice's vectors from `voices/<id>.bin`.
 - **`reader.html` and `reader.js`** open PDFs (PDF.js plus `pdf-layout.js`), Word documents (mammoth) and text files, using the same content scripts.
 - **`backend/engines/`** holds the server's pluggable voice engines: Kokoro, plus optional Supertonic 3.
 - **`extension/lib/`** holds bundled third-party code: `tts/` is built by `tools/build-engine.mjs`, plus `pdfjs/` and `mammoth/`.
@@ -56,13 +61,13 @@ Each rule links to its decision. Change one only with the evidence that decision
 |---|------|----------------|
 | I1 | The built-in voice computes in **fp32** on WebGPU. Never fp16, q4f16 or q8f16. Changing the model or dtype requires `npm run test:voice` to pass **and** the user to sign off after listening. | Half-precision math makes the voice noisy ([D-001](docs/agents/DECISIONS.md#d-001)) |
 | I2 | When anything changes the audio a voice produces, bump `AUDIO_CACHE_VERSION` in `audio-cache-manager.js`. | Old audio keeps replaying from each website's cache otherwise ([D-005](docs/agents/DECISIONS.md#d-005)) |
-| I3 | Model files are pinned to a revision and SHA-256 in `extension/js/engine/model-catalog.js`. Download sizes in docs and UI must match it. | Upstream changes can't silently break or alter the voice ([D-002](docs/agents/DECISIONS.md#d-002)) |
-| I4 | Nothing the user reads leaves the device: no network TTS voices (`chrome.tts` voices with `remote: true` are excluded) and no telemetry. | It is the product's privacy promise (`docs/privacy.md`) ([D-004](docs/agents/DECISIONS.md#d-004)) |
-| I5 | Pressing Play always works. With the built-in voice it starts or joins the download. It never tells the user to go to Settings first. | A first-time user must not hit a dead end ([D-003](docs/agents/DECISIONS.md#d-003)) |
+| I3 | Every voice file is pinned by size and SHA-256 in `extension/js/engine/model-catalog.js`. `tools/fetch-model.mjs` and `tools/package-extension.sh` check them. The size in the docs and UI comes from the catalog. | Upstream changes can't silently break or alter the voice ([D-002](docs/agents/DECISIONS.md#d-002)) |
+| I4 | Nothing the user reads leaves the device: no network voices, no telemetry. | It is the product's privacy promise (`docs/privacy.md`) |
+| I5 | The natural voice ships inside the extension, and extension code never downloads voice files (no Hugging Face addresses in `extension/js`). Pressing Play always works: it starts the voice if it isn't running. | Ready the moment installation finishes, and works offline; the user asked for this ([D-009](docs/agents/DECISIONS.md#d-009)) |
 | I6 | The built-in voice and the server send identical stream messages. | The player, cache and highlighting can't tell which backend produced them |
 | I7 | Never edit `extension/lib/tts/*` by hand. Rebuild it with `cd tools && npm install && npm run build:engine`. | Generated code; edits are lost on the next build |
 
-`tests/extension/project-invariants.test.mjs` checks I1–I3 automatically.
+`tests/extension/project-invariants.test.mjs` checks I1, I2, I3 and I5 automatically.
 
 ## How to work here
 
@@ -92,12 +97,12 @@ It runs the fast Node tests. It also refuses a commit that changes `extension/`,
 |------|---------|
 | Fast tests (extension, PDF, server) | `cd tests && npm install && npm test` |
 | Also the real-Chromium test (fake engine) | `cd tests && npm run test:browser` (needs Python Playwright) |
-| Real voice quality (downloads the model once) | `cd tests && npm run test:voice` |
+| Fetch or check the voice files (once after cloning; about 331 MB) | `node tools/fetch-model.mjs` (`--verify` only checks) |
+| Real voice quality (needs the voice files; runs with the network blocked) | `cd tests && npm run test:voice` |
 | Everything, before a release | `cd tests && npm run test:release` |
 | Rebuild the bundled engine | `cd tools && npm install && npm run build:engine` |
 | Package the extension ZIP | `tools/package-extension.sh` |
 | Local server | `cd backend && ./setup_macos.sh` (once), then `./start_streaming.sh` |
-| Network speed to the model host | `curl -s -L -r 0-50331647 -o /dev/null -w '%{speed_download}\n' "$(node -e "require('./extension/js/engine/model-catalog.js');console.log(ReaderBuddyModels.model.url)")"` (bytes/s) |
 | Engine benchmark (spike) | `cd spike && npm install && node run.mjs webgpu fp32` (see `spike/README.md`) |
 
 To try changes: go to `chrome://extensions` → Developer mode → Load unpacked → `extension/`. After editing, click reload on the extension's card and refresh the page you're reading.

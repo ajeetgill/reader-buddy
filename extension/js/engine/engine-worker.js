@@ -6,16 +6,18 @@
 //
 //   in:  { type: 'tts', requestId, text, voice, speed, lang }
 //        { type: 'cancel', requestIds }
-//        { type: 'prepare' }            start downloading / loading the model
+//        { type: 'prepare' }            start the model before the first read
 //        { type: 'get_status' }
 //   out: stream_start / audio_chunk / stream_end / stream_cancelled / error
 //        { type: 'engine_status', state, loaded, total, error }
-//          state: 'idle' | 'checking' | 'downloading' | 'starting' | 'ready' | 'unsupported' | 'failed'
+//          state: 'idle' | 'starting' | 'ready' | 'unsupported' | 'failed'
+//
+// The model's files ship inside the extension (D-009), so starting it reads
+// them from the package: nothing is downloaded.
 
 import './model-catalog.js';
 import { KokoroEngine, UnsupportedError, SAMPLE_RATE, effectiveSpeed } from './kokoro.js';
 import { streamRead } from './stream.js';
-import { loadWithRetry } from './setup-retry.js';
 
 const kokoro = new KokoroEngine();
 const engine = {
@@ -37,8 +39,8 @@ function setStatus(change) {
   self.postMessage({ type: 'engine_status', ...status });
 }
 
-// Download (if needed) and start the model. Reads and 'prepare' both call
-// this, so pressing Play always starts or joins the download (AGENTS.md I5).
+// Start the model. Reads and 'prepare' both call this, so pressing Play
+// always works: it starts the voice if it isn't running yet.
 function ensureLoaded() {
   if (loading) return loading;
   if (status.state === 'unsupported') return Promise.reject(new UnsupportedError(status.error));
@@ -48,17 +50,15 @@ function ensureLoaded() {
 }
 
 async function loadVoice() {
-  setStatus({ state: 'checking', model: null, loaded: 0, total: 0, etaSeconds: null,
-    saved: undefined, error: null, retryable: false, retryInSeconds: null, timings: null });
+  setStatus({ state: 'starting', error: null });
   try {
-    // An interrupted download resumes by itself after a short wait (D-003)
-    await loadWithRetry(() => kokoro.load(setStatus), setStatus);
-    setStatus({ state: 'ready', error: null, retryInSeconds: null, timings: kokoro.timings });
-    console.info(`[Reader Buddy] voice setup: ${ReaderBuddyModels.setupSummary(kokoro.timings)}`);
+    await kokoro.load(setStatus);
+    setStatus({ state: 'ready', error: null });
+    const { startMs, warmupMs } = kokoro.timings;
+    console.info(`[Reader Buddy] voice started in ${((startMs + warmupMs) / 1000).toFixed(1)} s`);
   } catch (e) {
     const message = e && e.message || String(e);
-    setStatus({ state: e instanceof UnsupportedError ? 'unsupported' : 'failed', error: message,
-      retryable: e.retryable === true, retryInSeconds: null });
+    setStatus({ state: e instanceof UnsupportedError ? 'unsupported' : 'failed', error: message });
     throw e;
   }
 }

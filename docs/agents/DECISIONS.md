@@ -55,10 +55,14 @@ Template:
   - Files listed in `obsoleteURLs` are deleted from users' machines at startup.
 - **Evidence:** `onnx-community/Kokoro-82M-v1.0-ONNX-timestamped` @ `dd4401a9add81ac692d20e240d22ec9dda82cc29`; `onnx/model.onnx` = 325,532,171 bytes.
 - **Revisit when:** switching models. Add the new file, move the old URL to `obsoleteURLs`, and bump `AUDIO_CACHE_VERSION` (D-005).
+- **Update, 2026-11-28 (D-009):**
+  - The catalog now lists every file packaged with the extension (`files`), each with a size and SHA-256.
+  - What earlier versions downloaded is listed in `oldStorage` and deleted at startup.
+  - To change a file: update the catalog, run `node tools/fetch-model.mjs`, bump `AUDIO_CACHE_VERSION`, and pass `npm run test:voice`.
 
 ## D-003: Model download: resumable, starts early, and Play always works
 <a id="d-003"></a>
-- **Date:** 2026-11-28 · **Status:** accepted; the pipeline rewrite in it (one buffer, non-blocking checkpoints) is **superseded by [D-007](#d-007)**: measured, and not needed
+- **Date:** 2026-11-28 · **Status:** **superseded by [D-009](#d-009)**: the voice ships inside the extension, so nothing is downloaded at runtime. (Its pipeline-rewrite part had already been superseded by D-007.)
 - **Context:** A 326 MB first download is the slowest part of a first read. The previous implementation had three problems:
   - It waited on a disk write every 4 MB inside the network loop.
   - It made several full-size copies of the file.
@@ -77,7 +81,7 @@ Template:
 
 ## D-004: The system-voice fallback uses only voices that run on the device
 <a id="d-004"></a>
-- **Date:** 2026-11-28 · **Status:** accepted (to be implemented, see STATUS)
+- **Date:** 2026-11-28 · **Status:** **superseded by [D-009](#d-009)**: the system-voice fallback was built, then removed at the user's request. It sounded worse than the natural voice and differed by platform.
 - **Context:** While the natural voice downloads, Reader Buddy can read with the operating system's voices through `chrome.tts`. Some of the voices Chrome lists (the "Google …" voices) are network voices that send the text to Google.
 - **Decision:** Only voices with `remote !== true` are used. If no local voice exists, there is no fallback; the player shows download progress instead.
 - **Evidence:** Product promise in `docs/privacy.md`: nothing the user reads is sent anywhere.
@@ -105,7 +109,7 @@ Template:
 
 ## D-007: Download pipeline: measured, no rewrite; slow first runs come from the network
 <a id="d-007"></a>
-- **Date:** 2026-11-28 · **Status:** accepted (supersedes the pipeline-rewrite part of D-003)
+- **Date:** 2026-11-28 · **Status:** **superseded by [D-009](#d-009)**: there is no download pipeline any more. The measurements stay as the record of why first downloads were slow.
 - **Context:** D-003 assumed the downloader was slowing first runs, with an IndexedDB write awaited every 4 MB and several full-size copies. The plan was to measure first and fix after.
 - **Evidence:** this Mac, Chromium 158 headless, fresh profile each time, 2026-11-28. Scripts were kept outside the repo; re-create them from these descriptions if needed.
 
@@ -143,3 +147,31 @@ Template:
 - **Revisit when:**
   - ONNX Runtime's WebGPU backend gains integer MatMul and Conv kernels (re-run the same `--compare`), **or**
   - the user decides to host a converted model (fp16-stored weights, fp32 arithmetic, about 163 MB). That would need an account to host it, a new decision and a privacy-policy update.
+
+## D-009: The natural voice ships inside the extension
+<a id="d-009"></a>
+- **Date:** 2026-11-28 · **Status:** accepted (supersedes D-003, D-004 and D-007)
+- **Context:** The user wants installing the extension to work like installing an app: when installation finishes, the voice is ready. Downloading it after installation meant either a wait on first use (1–5 minutes on the user's connection) or a different voice in the meantime, which the user rejected as worse-sounding (D-004).
+- **Decision:**
+  - The fp32 model, its three config files and the 11 voices' vector files go into the extension package under `extension/models/kokoro/`. That is 15 files, 331,280,465 bytes, pinned in `model-catalog.js`.
+  - The engine reads them from the package. No extension code downloads anything for the voice.
+  - The files are gitignored, because GitHub refuses files over 100 MB.
+  - `tools/fetch-model.mjs` puts them in place from the pinned revision and checks each SHA-256.
+  - `tools/package-extension.sh` refuses to package without them.
+  - At startup the service worker deletes what earlier versions downloaded:
+    - the caches `reader-buddy-models`, `transformers-cache` and `kokoro-voices`
+    - the IndexedDB `reader-buddy-model-downloads`
+    - their old settings
+  - The model is started ahead of time only after an install or update, or after switching to the built-in voice. Otherwise it starts on the first Play, which takes a second or two.
+- **Evidence:**
+  - The Chrome Web Store accepts packages up to 2 GB (developer.chrome.com/docs/webstore/publish).
+  - The ZIP built by `tools/package-extension.sh` is 314,997,591 bytes (model weights barely compress), and 347 MB once unpacked.
+  - `npm run test:voice` with every network lookup blocked (`--host-resolver-rules`): the voice starts in 2 s and matches the fp32 baseline at 1.00× on every sentence. The bundled voice files are byte-identical to what kokoro-js used to download.
+  - The packaged ZIP, unpacked into a fresh profile with no network, passes the same test.
+- **Trade-offs the user accepted:**
+  - Installing takes as long as downloading about 315 MB, and Chrome shows little progress meanwhile.
+  - Each extension update may make every user re-download the whole package. Chrome doesn't document partial updates for extensions, so release updates in batches.
+- **Revisit when:**
+  - the Chrome Web Store documents differential updates, or
+  - a smaller fp32-quality model exists (D-008), or
+  - update size becomes a problem for users. The alternative then is a first-run setup page with a Download button and progress bar, downloading from a pinned revision. The deleted downloader can be recovered from git (`8b8c5b1`).

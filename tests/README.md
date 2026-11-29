@@ -35,7 +35,8 @@ pip install playwright && playwright install chromium
 
 It is the only test that can tell a voice that works from one that sounds right. The noisy fp16 voice failed all 11 sentences (docs/agents/DECISIONS.md D-001).
 
-- The first run downloads the model (about 326 MB) into `.voice-profile/`, and later runs reuse it.
+- The voice files must be in `extension/models/`: run `node tools/fetch-model.mjs` once.
+- Chromium runs with every network lookup blocked, which proves the built-in voice needs no network. Add `--online` only to compare an old build that downloads its voice.
 - Each sentence is saved as a WAV file in `voice/out/` so you can listen.
 - It needs Python Playwright, and a GPU that Chromium can use for WebGPU.
 
@@ -46,6 +47,8 @@ READER_BUDDY_EXTENSION=/path/to/copy python browser/voice-quality.test.py --comp
 ```
 
 Re-record the baseline (`--record`) only after the user has listened to a deliberate model change and approved it.
+
+The browser test (`npm run test:browser`) uses a stand-in engine, so it needs no voice files.
 
 If Playwright's Chromium lives somewhere unusual, set `PLAYWRIGHT_BROWSERS_PATH`. Set `READER_BUDDY_BROWSER_PYTHON` to the Python that has Playwright.
 

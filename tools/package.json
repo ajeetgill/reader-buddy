@@ -2,9 +2,10 @@
   "name": "reader-buddy-tools",
   "private": true,
   "type": "module",
-  "description": "Rebuilds the vendored in-browser voice engine in extension/lib/tts/. Only needed when updating kokoro-js.",
+  "description": "Tools for the extension: rebuild the vendored voice engine (build:engine) and fetch the voice files that ship inside it (fetch-model).",
   "scripts": {
-    "build:engine": "node build-engine.mjs"
+    "build:engine": "node build-engine.mjs",
+    "fetch-model": "node fetch-model.mjs"
   },
   "devDependencies": {
     "@huggingface/transformers": "3.8.1",

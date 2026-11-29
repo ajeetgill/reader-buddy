@@ -3,12 +3,11 @@
 #     none with the player closed, one clear message with the player open
 #  2. with the server running: select text, press play, words light up
 #  3. with no server: the built-in voice prepares on install and reload,
-#     then reads and lights up words (a stand-in engine avoids downloading)
+#     then reads and lights up words (a stand-in engine replaces the real model)
 #  4. selection, dragging, resizing, and settings keep the player in view
 # Needs: pip install playwright && playwright install chromium
 # Ports 8000, 8001 and 8123 must be free (stop your own server first).
 import asyncio, os, shutil, subprocess, sys, tempfile
-from pathlib import Path
 from playwright.async_api import Error, async_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXT = os.path.abspath(os.path.join(HERE, '..', '..', 'extension'))
@@ -53,7 +52,7 @@ async def notices(p, be_python, ext):
     await page.locator('.reader-buddy-error').first.wait_for()
     await sw.evaluate("""async () => {
         const [tab] = await chrome.tabs.query({active:true});
-        await chrome.tabs.sendMessage(tab.id, {action:'engineStatus', requestId:'superseded', state:'downloading', loaded:1, total:10});
+        await chrome.tabs.sendMessage(tab.id, {action:'engineStatus', requestId:'superseded', state:'starting', loaded:0, total:0});
     }""")
     button = page.locator('.btn-play-pause')
     await page.wait_for_function("document.querySelector('.btn-play-pause')?.getAttribute('aria-label') === 'Play'")
@@ -110,7 +109,7 @@ async def built_in_voice(p, ext):
                     await new Promise(resolve => setTimeout(resolve, 100));
             }""")
             state = await sw.evaluate("browserBackend.engineStatus().state")
-            print(ok(state == 'ready'), f'{event}: voice prepares with an empty cache before selection or Play ({state})')
+            print(ok(state == 'ready'), f'{event}: the built-in voice starts before selection or Play ({state})')
             if event == 'install':
                 # A command-line unpacked extension is allowed on launch, but
                 # Chromium disables it on reload if developer mode is off.
@@ -140,16 +139,6 @@ async def built_in_voice(p, ext):
         print(ok(docs == 1), 'one engine document is open')
         print(ok(not errors), f'no page errors {errors[:2]}')
 
-        await sw.evaluate('removeDownloadedVoice()')
-        await page.reload()
-        await select_paragraph(page)
-        await press_play(sw)
-        lit = 0
-        for _ in range(24):
-            await asyncio.sleep(0.25)
-            lit = max(lit, await page.evaluate("[...document.querySelectorAll('.rb-word-box')].filter(b => b.offsetWidth > 0).length"))
-        removed = await sw.evaluate("chrome.storage.local.get('voiceRemoved').then(s => s.voiceRemoved)")
-        print(ok(lit > 0 and not removed), 'Play after Remove downloaded voice downloads it again and reads (I5)')
     finally:
         await ctx.close()
 
@@ -198,83 +187,20 @@ async def player_position(p, ext):
     finally:
         await ctx.close()
 
-async def wait_for_checkpoint(page, scenario):
-    for _ in range(100):
-        if await page.evaluate('(scenario) => checkpointBytes(scenario)', scenario) == 4 * 1024 * 1024:
-            return
-        await asyncio.sleep(0.05)
-    raise AssertionError(f'{scenario} never committed its first chunk')
-
-async def download_checkpoints(p, ext):
-    ctx, sw, page, _ = await launch(p, ext)
-    try:
-        base = sw.url.split('/js/', 1)[0]
-        await page.goto(f'{base}/model-download-fixture.html')
-        await page.wait_for_function('() => typeof runDownload === "function"')
-        # The first committed 4 MiB is roughly 11% of this model. Reloading
-        # the extension page destroys its transfer and leaves IndexedDB intact.
-        await page.evaluate("() => { void runDownload('reload', 'pause', 36 * 1024 * 1024); }")
-        await wait_for_checkpoint(page, 'reload')
-        await page.reload()
-        await page.wait_for_function('() => typeof runDownload === "function"')
-        result = await page.evaluate("runDownload('reload', 'resume', 36 * 1024 * 1024)")
-        print(ok(result == {'requests': [None, 'bytes=4194304-'], 'saved': True, 'size': 36 * 1024 * 1024}),
-              'download interrupted near 11% resumes from the committed byte after navigation', result)
-
-        for mode, expected in [
-            ('ignore-range', [None, 'bytes=4194304-']),
-            ('bad-range', [None, 'bytes=4194304-', None])
-        ]:
-            await page.evaluate("(mode) => runDownload(mode, 'interrupt')", mode)
-            result = await page.evaluate("(mode) => runDownload(mode, mode)", mode)
-            print(ok(result.get('saved') and result['requests'] == expected), f'{mode} safely starts over', result)
-        result = await page.evaluate("runDownload('checksum', 'bad-data')")
-        print(ok(not result['retryable'] and result['requests'] == [None, None] and 'integrity' in result['error']),
-              'bad SHA-256 is retried once and is never promoted')
-        result = await page.evaluate("runDownload('stall', 'stall')")
-        print(ok(result['retryable'] and 'stalled' in result['error']), 'a stalled transfer aborts with a retryable error')
-        result = await page.evaluate("runDownload('storage', 'storage-failure')")
-        print(ok(result == {'requests': [None], 'saved': False, 'size': 5 * 1024 * 1024}),
-              'unavailable storage still permits a verified model for this session', result)
-
-        result = await page.evaluate("""async () => {
-            const { model, cachedResponse } = ReaderBuddyModels;
-            const old = await caches.open(ReaderBuddyModels.legacyCacheName);
-            await old.put(model.url.replace(ReaderBuddyModels.revision, 'main'),
-                new Response('legacy fixture', {headers: {'Content-Length': String(model.bytes)}}));
-            return (await cachedResponse()).text();
-        }""")
-        print(ok(result == 'legacy fixture'), 'a model downloaded by an older version (Transformers.js cache) is reused directly')
-        await page.evaluate("() => { void runDownload('removal', 'pause'); }")
-        await wait_for_checkpoint(page, 'removal')
-        # The fixture runs on a page, so close it to model unloading the worker.
-        await page.close()
-        removed = await sw.evaluate("""async () => {
-            await removeDownloadedVoice();
-            const status = await builtInVoiceStatus();
-            return !status.cachedBytes && !status.hasCheckpoints &&
-                (await chrome.storage.local.get('voiceRemoved')).voiceRemoved;
-        }""")
-        print(ok(removed), 'removal clears completed models and interrupted transfers and remembers the choice')
-    finally:
-        await ctx.close()
-
 async def main():
     be_python = sys.argv[1] if len(sys.argv) > 1 else sys.executable
     site = subprocess.Popen([sys.executable, '-m', 'http.server', '8123', '-d', HERE], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         with tempfile.TemporaryDirectory() as directory:
             ext = os.path.join(directory, 'extension')
-            shutil.copytree(EXT, ext)
+            # The stand-in engine needs no voice files, so leave the 330 MB behind
+            shutil.copytree(EXT, ext, ignore=shutil.ignore_patterns('models'))
             shutil.copy(os.path.join(HERE, 'fake-engine-worker.js'), os.path.join(ext, 'js', 'engine', 'engine-worker.js'))
-            shutil.copy(os.path.join(HERE, 'model-download-fixture.js'), ext)
-            Path(ext, 'model-download-fixture.html').write_text('<script type="module" src="model-download-fixture.js"></script>')
             async with async_playwright() as p:
                 await notices(p, be_python, ext)
                 await playback(p, be_python, ext)
                 await built_in_voice(p, ext)
                 await player_position(p, ext)
-                await download_checkpoints(p, ext)
     finally:
         site.terminate()
 if __name__ == '__main__':

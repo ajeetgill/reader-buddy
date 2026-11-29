@@ -10,7 +10,7 @@ function boot({
   engineLocation, serverUp, stored = {}, engineDelay = 0, healthDelay = 0, probeTimeout = 2000,
   cached = false, openFailures = 0, unconnectedDocuments = 0, portTimeout = 15000
 }) {
-  const w = { tabs: [], sockets: [], enginePosts: [], documents: 0, closed: 0, serverUp, stored: { ...stored } };
+  const w = { tabs: [], sockets: [], enginePosts: [], documents: 0, closed: 0, serverUp, stored: { ...stored }, cacheDeletes: [] };
   const ev = (set) => ({ addListener: set });
   let onMessage, onStorage, onConnect, onRemoved, onInstalled, onAlarm;
   // the offscreen document: connects a port as soon as it is created
@@ -66,7 +66,8 @@ function boot({
       if (!w.serverUp) throw new Error('refused');
       return { ok: true, json: async () => ({ status: 'ok' }) };
     },
-    caches: { match: async () => cached ? {} : undefined, delete: async () => true },
+    caches: { match: async () => cached ? {} : undefined, delete: async () => true, has: async () => true,
+      open: async () => ({ delete: async (url) => { w.cacheDeletes.push(url); return true; } }) },
     indexedDB: {
       databases: async () => [],
       deleteDatabase: () => { const request = {}; setTimeout(() => request.onsuccess(), 0); return request; }
@@ -188,8 +189,8 @@ function boot({
   w = boot({ engineLocation: 'browser', serverUp: false, stored: { voiceRemoved: true } }); await tick(30);
   console.log(ok(w.documents === 0 && !w.enginePosts.length), 'after Remove downloaded voice, it isn\'t downloaded again by itself');
   w.read(1); await tick(30);
-  console.log(ok(w.engineTts()[0]?.modelPolicy.voiceRemoved && w.stored.voiceRemoved &&
-    !w.enginePosts.some(m => m.type === 'prepare')), 'Play leaves the removal preference in place and only sends a playback request');
+  console.log(ok(w.engineTts().length === 1 && !('voiceRemoved' in w.stored)),
+    'Play after Remove downloaded voice sends the read (which downloads the voice) and clears the removal (I5)');
   w = boot({ engineLocation: 'browser', serverUp: false, stored: { voiceRemoved: true } }); await tick(20);
   await w.ask('prepareEngine');
   console.log(ok(!('voiceRemoved' in w.stored) && w.enginePosts.some(m => m.type === 'prepare')),
@@ -250,14 +251,16 @@ function boot({
   console.log(ok(w.healthChecks === 1 && w.enginePosts.filter(m => m.type === 'prepare').length === 1),
     'a slow local probe is shared and falls back at the startup deadline');
 
-  w = boot({ engineLocation: 'browser' }); await tick(20);
-  w.engineSays({ type: 'engine_status', state: 'failed', needsCompatibleVoice: true });
-  w.alarm(); await tick(20);
+  // --- Leftovers from the fp16 voice (D-001) are removed at startup
+  w = boot({ engineLocation: 'browser', stored: { voiceFP16FailedRevision: 'x', voiceFP32ApprovedRevision: 'x' } }); await tick(20);
+  console.log(ok(!('voiceFP16FailedRevision' in w.stored) && !('voiceFP32ApprovedRevision' in w.stored) &&
+    w.cacheDeletes.some(url => url.endsWith('/onnx/model_fp16.onnx'))),
+    'startup deletes the unused fp16 model file and its settings');
   st = await w.ask('getBuiltInVoiceStatus');
-  console.log(ok(st.needsCompatibleVoice && w.enginePosts.length === 1 && w.stored.voiceFP16FailedRevision),
-    'FP16 initialization failure is remembered and never automatically approves FP32');
-  await w.ask('prepareEngine', { mode: 'compatible' });
-  console.log(ok(w.enginePosts.at(-1).modelPolicy.preferFP32), 'the compatible-voice action explicitly approves FP32');
+  console.log(ok(st.cachedBytes === 0 && !('needsCompatibleVoice' in st)), 'voice status reports only the fp32 model');
+  w = boot({ engineLocation: 'browser', cached: true }); await tick(20);
+  st = await w.ask('getBuiltInVoiceStatus');
+  console.log(ok(st.cachedBytes === 325532171), 'a downloaded fp32 model is reported with its size');
 
   process.exit(0);
 })();

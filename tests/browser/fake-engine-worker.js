@@ -35,11 +35,8 @@ self.onmessage = (event) => {
   if (msg.type === 'prepare') prepare();
   if (msg.type === 'tts') {
     const run = async () => {
-      if (!loading || msg.modelPolicy?.voiceRemoved) {
-        self.postMessage({ type: 'error', requestId: msg.requestId, error: 'Open Voice engine settings and choose Download now.' });
-        return;
-      }
-      await loading;
+      // Like the real engine: a read starts or joins the download (AGENTS.md I5)
+      await prepare();
       await streamRead(msg, engine, (m) => self.postMessage(m), () => cancelled.has(msg.requestId));
     };
     queue = queue.then(run, run);

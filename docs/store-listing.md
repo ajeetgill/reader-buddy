@@ -23,7 +23,7 @@ The built-in voice runs inside Chrome on your own device. The optional Reader Bu
 - 11 natural English voices, speeds from 0.5× to 4×
 - Word-by-word highlighting, seeking, pause and resume
 - Reads PDFs (including two-column papers), Word documents and text files
-- Downloads the built-in model once (about 163 MB or 326 MB, depending on the device), resumes interrupted downloads in the same Chrome profile, and caches individual voices as you use them
+- Downloads the built-in model once (about 326 MB), resumes interrupted downloads, and caches individual voices as you use them
 
 The built-in voice requires a browser and device with WebGPU. The optional server is available for macOS and Linux.
 

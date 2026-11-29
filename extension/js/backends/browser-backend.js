@@ -125,8 +125,8 @@ function createBrowserBackend(hooks) {
       const { requestId } = request;
       queuedReads.add(requestId);
       try {
-        const [connectedPort, modelPolicy] = await Promise.all([enginePort(), hooks.modelPolicy()]);
-        if (queuedReads.delete(requestId)) connectedPort.postMessage({ type: 'tts', ...request, modelPolicy });
+        const connectedPort = await enginePort();
+        if (queuedReads.delete(requestId)) connectedPort.postMessage({ type: 'tts', ...request });
       } finally {
         queuedReads.delete(requestId);
       }
@@ -147,9 +147,8 @@ function createBrowserBackend(hooks) {
       const currentGeneration = generation;
       try {
         const connectedPort = await enginePort();
-        const modelPolicy = await hooks.modelPolicy();
         if (!(await canPrepare()) || !canStart() || currentGeneration !== generation) return;
-        connectedPort.postMessage({ type: 'prepare', modelPolicy });
+        connectedPort.postMessage({ type: 'prepare' });
         setEngineStatus({ state: 'checking', loaded: 0, total: 0, error: null });
       } catch (error) {
         if (currentGeneration === generation) reportStartFailure(error);

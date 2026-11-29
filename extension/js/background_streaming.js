@@ -7,18 +7,10 @@ if (typeof importScripts === 'function') {
   importScripts('engine/model-catalog.js', 'backends/server-backend.js', 'backends/browser-backend.js');
 }
 
-const VOICE_POLICY_KEYS = ['voiceFP16FailedRevision', 'voiceFP32ApprovedRevision'];
-const MODEL_REVISION = ReaderBuddyModels.revision;
 let voiceRemoval = null;
 
-async function modelPolicy() {
-  const settings = await chrome.storage.local.get([...VOICE_POLICY_KEYS, 'voiceRemoved']);
-  return {
-    voiceRemoved: settings.voiceRemoved === true,
-    fp16Failed: settings.voiceFP16FailedRevision === MODEL_REVISION,
-    preferFP32: settings.voiceFP32ApprovedRevision === MODEL_REVISION
-  };
-}
+// Settings an earlier version stored for its fp16 voice (D-001); removed at startup
+const OBSOLETE_VOICE_KEYS = ['voiceFP16FailedRevision', 'voiceFP32ApprovedRevision'];
 
 let pendingRequests = new Map(); // Track pending TTS requests
 let streamingSessions = new Map(); // Track active streaming sessions
@@ -137,12 +129,8 @@ const serverBackend = createServerBackend({
 });
 
 const browserBackend = createBrowserBackend({
-  modelPolicy,
   onEvent: handleBackendEvent,
   onEngineStatus(status) {
-    if (status.needsCompatibleVoice) {
-      chrome.storage.local.set({ voiceFP16FailedRevision: MODEL_REVISION }).catch(() => {});
-    }
     for (const [requestId, request] of pendingRequests) {
       if (request.backend === browserBackend && !streamingSessions.has(requestId)) {
         sendBrowserProgress(request.tabId, requestId, status);
@@ -440,7 +428,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     builtInVoiceStatus().then(sendResponse, () => sendResponse({ state: 'idle' }));
     return true;
   } else if (request.action === 'prepareEngine') {
-    prepareVoiceFromSettings(request.mode).then(
+    prepareVoiceFromSettings().then(
       () => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
     return true;
   } else if (request.action === 'unloadEngine') {
@@ -464,6 +452,9 @@ function startRead(request, requestId, read) {
     handleErrorResponse({ requestId, error: 'The built-in voice is being removed. Try again when it finishes.' });
     return;
   }
+  // Pressing Play with the built-in voice is consent to download it again,
+  // even after "Remove downloaded voice" (AGENTS.md I5)
+  if (backend === browserBackend) chrome.storage.local.remove('voiceRemoved').catch(() => {});
   if (engineLocation === 'auto' && backend !== serverBackend) serverBackend.start();
   if (!backend.isReady()) {
     const error = backend === serverBackend
@@ -498,25 +489,17 @@ function startRead(request, requestId, read) {
   }
 }
 
-async function prepareVoiceFromSettings(mode) {
+async function prepareVoiceFromSettings() {
   await voiceRemoval;
-  if (mode === 'compatible') {
-    await chrome.storage.local.set({ voiceFP32ApprovedRevision: MODEL_REVISION });
-  } else if (mode === 'retry-fp16') {
-    await chrome.storage.local.remove(VOICE_POLICY_KEYS);
-  }
   await chrome.storage.local.remove('voiceRemoved');
   await browserBackend.prepare();
 }
 
 async function builtInVoiceStatus() {
-  const [cached, policy, databases] = await Promise.all([
-    ReaderBuddyModels.cachedModel(), modelPolicy(), indexedDB.databases().catch(() => [])
+  const [downloaded, databases] = await Promise.all([
+    ReaderBuddyModels.isDownloaded(), indexedDB.databases().catch(() => [])
   ]);
-  const status = browserBackend.engineStatus();
-  const needsCompatibleVoice = status.needsCompatibleVoice ||
-    (status.state === 'idle' && policy.fp16Failed && !policy.preferFP32 && cached?.dtype !== 'fp32');
-  return { ...status, needsCompatibleVoice, cachedModel: cached?.dtype, cachedBytes: cached?.bytes,
+  return { ...browserBackend.engineStatus(), cachedBytes: downloaded ? ReaderBuddyModels.model.bytes : 0,
     hasCheckpoints: databases.some(db => db.name === ReaderBuddyModels.checkpointDatabase) };
 }
 
@@ -524,7 +507,7 @@ async function removeDownloadedVoice() {
   await chrome.storage.local.set({ voiceRemoved: true });
   await browserBackend.unload();
   await Promise.all([
-    chrome.storage.local.remove(VOICE_POLICY_KEYS),
+    chrome.storage.local.remove(OBSOLETE_VOICE_KEYS),
     ...[ReaderBuddyModels.cacheName, ReaderBuddyModels.legacyCacheName, 'kokoro-voices'].map(name => caches.delete(name)),
     new Promise((resolve, reject) => {
       const request = indexedDB.deleteDatabase(ReaderBuddyModels.checkpointDatabase);
@@ -569,7 +552,7 @@ function prepareBuiltInVoice(reason, { evenIfDownloaded = false, retry = false }
     const settings = await chrome.storage.local.get(VOICE_PREPARATION_SETTINGS);
     if (!autoPreparationEnabled(settings)) return;
     if (settings.engineLocation !== 'browser' && await serverBackend.waitForStartup()) return;
-    const cached = await ReaderBuddyModels.cachedModel();
+    const cached = await ReaderBuddyModels.isDownloaded();
     if (cached && (retry || !warmCachedVoice)) return;
     if (!(await canAutoPrepareVoice())) return;
     const state = browserBackend.engineStatus().state;
@@ -620,6 +603,36 @@ chrome.runtime.onInstalled.addListener((details) => {
 });
 
 chrome.runtime.onStartup?.addListener(() => prepareBuiltInVoice('Chrome started'));
+
+// Free the files and settings earlier versions left behind: the fp16 model
+// (D-001) and its partial downloads. Idempotent and cheap, so it runs every
+// time the service worker starts.
+async function cleanupObsoleteModels() {
+  const { obsoleteURLs, cacheName, checkpointDatabase } = ReaderBuddyModels;
+  await chrome.storage.local.remove(OBSOLETE_VOICE_KEYS).catch(() => {});
+  if (await caches.has(cacheName).catch(() => false)) {
+    const cache = await caches.open(cacheName);
+    for (const url of obsoleteURLs) {
+      if (await cache.delete(url).catch(() => false)) console.log('Built-in voice: removed an unused model file', url);
+    }
+  }
+  const databases = await indexedDB.databases().catch(() => []);
+  if (!databases.some(db => db.name === checkpointDatabase)) return;
+  await new Promise(resolve => {
+    const request = indexedDB.open(checkpointDatabase);
+    request.onerror = () => resolve();
+    request.onsuccess = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('chunks')) { db.close(); resolve(); return; }
+      const tx = db.transaction('chunks', 'readwrite');
+      for (const url of obsoleteURLs) {
+        tx.objectStore('chunks').delete(IDBKeyRange.bound([url, 0], [url, Number.MAX_SAFE_INTEGER]));
+      }
+      tx.oncomplete = tx.onabort = () => { db.close(); resolve(); };
+    };
+  });
+}
+cleanupObsoleteModels().catch(error => console.warn('Built-in voice: could not remove unused files:', error));
 
 // Reloading an unpacked extension can start a worker without an install event.
 prepareBuiltInVoice('service worker started');

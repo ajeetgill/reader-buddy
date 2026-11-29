@@ -144,10 +144,12 @@ async def built_in_voice(p, ext):
         await page.reload()
         await select_paragraph(page)
         await press_play(sw)
-        await page.locator('.reader-buddy-error').filter(has_text='Download now').wait_for()
-        state = await sw.evaluate('browserBackend.engineStatus().state')
+        lit = 0
+        for _ in range(24):
+            await asyncio.sleep(0.25)
+            lit = max(lit, await page.evaluate("[...document.querySelectorAll('.rb-word-box')].filter(b => b.offsetWidth > 0).length"))
         removed = await sw.evaluate("chrome.storage.local.get('voiceRemoved').then(s => s.voiceRemoved)")
-        print(ok(state == 'idle' and removed), 'Play after explicit removal reports how to set up the voice without starting setup')
+        print(ok(lit > 0 and not removed), 'Play after Remove downloaded voice downloads it again and reads (I5)')
     finally:
         await ctx.close()
 
@@ -236,13 +238,13 @@ async def download_checkpoints(p, ext):
               'unavailable storage still permits a verified model for this session', result)
 
         result = await page.evaluate("""async () => {
-            const { models, cachedResponse } = ReaderBuddyModels;
+            const { model, cachedResponse } = ReaderBuddyModels;
             const old = await caches.open(ReaderBuddyModels.legacyCacheName);
-            await old.put(models.fp32.url.replace(ReaderBuddyModels.revision, 'main'),
-                new Response('legacy fixture', {headers: {'Content-Length': String(models.fp32.bytes)}}));
-            return (await cachedResponse(models.fp32)).text();
+            await old.put(model.url.replace(ReaderBuddyModels.revision, 'main'),
+                new Response('legacy fixture', {headers: {'Content-Length': String(model.bytes)}}));
+            return (await cachedResponse()).text();
         }""")
-        print(ok(result == 'legacy fixture'), 'the legacy FP32 cache entry is reused directly')
+        print(ok(result == 'legacy fixture'), 'a model downloaded by an older version (Transformers.js cache) is reused directly')
         await page.evaluate("() => { void runDownload('removal', 'pause'); }")
         await wait_for_checkpoint(page, 'removal')
         # The fixture runs on a page, so close it to model unloading the worker.

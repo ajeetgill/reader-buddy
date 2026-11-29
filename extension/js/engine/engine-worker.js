@@ -12,8 +12,7 @@
 //        { type: 'engine_status', state, loaded, total, error }
 //          state: 'idle' | 'checking' | 'downloading' | 'starting' | 'ready' | 'unsupported' | 'failed'
 
-import { KokoroEngine, UnsupportedError, CompatibleVoiceError, VoiceSetupRequiredError,
-  SAMPLE_RATE, effectiveSpeed } from './kokoro.js';
+import { KokoroEngine, UnsupportedError, SAMPLE_RATE, effectiveSpeed } from './kokoro.js';
 import { streamRead } from './stream.js';
 
 const kokoro = new KokoroEngine();
@@ -36,36 +35,26 @@ function setStatus(change) {
   self.postMessage({ type: 'engine_status', ...status });
 }
 
-function ensureLoaded(policy = {}, allowDownload = false) {
-  if (loading) {
-    if (!allowDownload) return loading;
-    return loading.catch(error => {
-      if (!(error instanceof VoiceSetupRequiredError)) throw error;
-      return ensureLoaded(policy, true);
-    });
-  }
+// Download (if needed) and start the model. Reads and 'prepare' both call
+// this, so pressing Play always starts or joins the download (AGENTS.md I5).
+function ensureLoaded() {
+  if (loading) return loading;
   if (status.state === 'unsupported') return Promise.reject(new UnsupportedError(status.error));
   if (status.state === 'ready') return Promise.resolve();
-  loading = loadVoice(policy, allowDownload).finally(() => { loading = null; });
+  loading = loadVoice().finally(() => { loading = null; });
   return loading;
 }
 
-async function loadVoice(policy, allowDownload) {
-  const previous = status;
+async function loadVoice() {
   setStatus({ state: 'checking', model: null, loaded: 0, total: 0, etaSeconds: null,
-    saved: undefined, error: null, retryable: false, needsCompatibleVoice: false });
+    saved: undefined, error: null, retryable: false });
   try {
-    await kokoro.load(policy, setStatus, allowDownload);
+    await kokoro.load(setStatus);
     setStatus({ state: 'ready', error: null });
   } catch (e) {
-    if (e instanceof VoiceSetupRequiredError) {
-      status = previous;
-      setStatus(status);
-      throw e;
-    }
     const message = e && e.message || String(e);
     setStatus({ state: e instanceof UnsupportedError ? 'unsupported' : 'failed', error: message,
-      needsCompatibleVoice: e instanceof CompatibleVoiceError, retryable: e.retryable === true });
+      retryable: e.retryable === true });
     throw e;
   }
 }
@@ -78,12 +67,11 @@ function read(request) {
       return;
     }
     try {
-      if (request.modelPolicy?.voiceRemoved) throw new VoiceSetupRequiredError();
-      await ensureLoaded(request.modelPolicy);
+      await ensureLoaded();
     } catch (e) {
       const error = e instanceof UnsupportedError
         ? 'This browser can\'t run the built-in voice (it needs WebGPU). You can use the Reader Buddy local server instead.'
-        : e instanceof VoiceSetupRequiredError ? e.message : `The built-in voice couldn't start: ${e && e.message || e}`;
+        : `The built-in voice couldn't start: ${e && e.message || e}`;
       self.postMessage({ type: 'error', requestId: id, error, reason: e instanceof UnsupportedError ? 'unsupported' : 'failed' });
       return;
     }
@@ -103,7 +91,7 @@ self.onmessage = (event) => {
       for (const id of msg.requestIds || []) cancelled.add(id);
       break;
     case 'prepare':
-      ensureLoaded(msg.modelPolicy, true).catch(() => {});
+      ensureLoaded().catch(() => {});
       break;
     case 'get_status':
       self.postMessage({ type: 'engine_status', ...status });

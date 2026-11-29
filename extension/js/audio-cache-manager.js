@@ -1,6 +1,12 @@
 // Audio Cache Manager for Reader Buddy
 // Implements hybrid memory + IndexedDB caching for TTS audio
 
+// Part of every cache key. Bump it whenever the audio a voice produces could
+// change (a model, dtype, voice data or post-processing change), so audio made
+// by the old one stops replaying (docs/agents/DECISIONS.md D-005).
+//   2: the fp32 voice replaced the noisy fp16 one (D-001)
+const AUDIO_CACHE_VERSION = 2;
+
 class AudioCacheManager {
   constructor() {
     // Configuration
@@ -66,7 +72,7 @@ class AudioCacheManager {
   
   // Generate cache key from parameters
   async generateCacheKey(text, voice, speed) {
-    const input = `${text}|${voice}|${speed}`;
+    const input = `${text}|${voice}|${speed}|v${AUDIO_CACHE_VERSION}`;
     const encoder = new TextEncoder();
     const data = encoder.encode(input);
     const hashBuffer = await crypto.subtle.digest('SHA-256', data);

@@ -18,13 +18,16 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
   - `AGENTS.md`, `CLAUDE.md`, this file, `DECISIONS.md`
   - the `.githooks/pre-commit` hook
   - `NEXT_STEPS.md` folded in here
-- [ ] **2. Voice quality: fp32 only** (D-001)
-  - Remove the fp16 policy, Retry FP16 and compatible-voice UI.
-  - Delete the leftover fp16 file at startup.
-  - Version the replay cache (D-005).
-  - Play starts the download again (I5).
-  - Docs back to 326 MB.
-  - Invariant test.
+- [x] **2. Voice quality: fp32 only** (D-001)
+  - `model-catalog.js` has one model plus `obsoleteURLs`.
+  - The fp16 policy, Retry FP16 and compatible-voice UI are gone.
+  - `cleanupObsoleteModels()` runs at service worker start.
+  - The replay cache key carries `AUDIO_CACHE_VERSION = 2`.
+  - Play downloads again, even after Remove (I5).
+  - Docs say about 326 MB.
+  - `tests/extension/project-invariants.test.mjs` passes, and fails on an fp16 catalog.
+  - Not done, by choice: storing the engine id in cache metadata. The version in the key is enough.
+  - **Needs the user:** reload the extension, then listen to a paragraph. It should be clean now.
 - [ ] **3. Download pipeline** (D-003)
   - Log a timing breakdown, then compare against `curl` on the same network.
   - Fixes: one buffer, non-blocking 16 MiB checkpoints, hash once, automatic resume with backoff (2/5/15/30/60 s).
@@ -51,18 +54,22 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 
 ## Known issues
 
-- The built-in voice is noisy on this branch until step 2 lands: fp16 is selected on Apple Silicon.
-- Audio generated while fp16 was active is still in each website's replay cache. Step 2 bumps the cache version so it stops matching.
+- Fixed in step 2 but not yet confirmed by ear: the noisy voice (fp16), and noisy audio in websites' replay caches (cache version 2 makes it miss). Confirm by listening (step 4's WAVs, or reloading the extension).
 - First download is 5–30× slower than the network allows (163 MB took 1–5 min against about 15 MB/s from `curl`). The cause is unmeasured; step 3 adds the timing breakdown.
 
 ## Last verification
 
+- 2026-11-28, after step 2:
+  - `cd tests && npm run test:fast`: 23 files, 217 checks, all pass.
+  - `browser/extension.test.py`: 28 checks, all pass.
+    - That includes Codex's widget-positioning and resumable-download checks.
+    - It was run with Python Playwright 1.65.1 from a scratch venv, with `PLAYWRIGHT_BROWSERS_PATH` pointing at its Chromium build 1254.
+    - Set `READER_BUDDY_BROWSER_PYTHON` so `npm run test:browser` uses that venv.
 - 2026-11-28, on `wip/codex-2026-11-26`: all 19 Node test files pass (`node` on each file in `tests/extension` and `tests/pdf`). This doesn't cover voice quality: the browser test uses a fake engine.
 - 2026-11-28 CDN probe: single stream 15.3 MB/s, 6 parallel ranges 14.2 MB/s.
 
 ## Noticed, not done
 
-- `spike/package.json` has a `build` script for a `build.mjs` that doesn't exist. `spike/ext/lib` is restored from `node_modules` by hand (see `spike/.gitignore`).
 - `tests/crossfade-test-*` and `tests/performance-validation.js` are old manual checks that `npm test` doesn't run. Decide whether to keep them.
 - The replay cache lives in each website's origin, so "Clear cache" only clears the current site.
 

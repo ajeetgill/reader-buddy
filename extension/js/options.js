@@ -119,11 +119,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   const hintEl     = document.getElementById('engine-hint');
   const statusEl   = document.getElementById('engine-status');
   const downloadEl = document.getElementById('engine-download');
-  const retryFP16El = document.getElementById('engine-retry-fp16');
   const removeEl   = document.getElementById('engine-remove');
+  // Sizes come from the model catalog so they can't drift from the real file (D-002)
+  const modelMB = Math.round(ReaderBuddyModels.model.bytes / 1e6);
   const HINTS = {
     auto: 'Uses the Reader Buddy local server when it is running, and the built-in voice otherwise.',
-    browser: 'Always uses the built-in voice. Downloads about 163 MB on compatible devices or 326 MB otherwise.',
+    browser: `Always uses the built-in voice. Nothing to install; the voice (about ${modelMB} MB) is downloaded once.`,
     server: 'Always uses the Reader Buddy local server, which you install and start yourself. See the README.'
   };
   const { engineLocation } = await chrome.storage.local.get(['engineLocation']);
@@ -149,19 +150,14 @@ document.addEventListener('DOMContentLoaded', async () => {
       ready: engine.saved === false ? 'Voice ready for this session. Chrome could not save the download.' : `Voice ready${size}`,
       unsupported: 'The built-in voice needs WebGPU.',
       failed: engine.error || 'The built-in voice could not start.'
-    }[engine.state] || (engine.cachedBytes ? `Voice downloaded${size}` : 'Built-in voice setup required.');
-    statusEl.textContent = errorMessage || (engine.needsCompatibleVoice
-      ? 'FP16 could not start. Choose the compatible voice or retry FP16.'
-      : ReaderBuddyModels.progressText(engine) || text);
+    }[engine.state] || (engine.cachedBytes ? `Voice downloaded${size}` : `Not downloaded yet (about ${modelMB} MB)`);
+    statusEl.textContent = errorMessage || ReaderBuddyModels.progressText(engine) || text;
     const busy = changing || ['checking', 'downloading', 'starting'].includes(engine.state);
-    downloadEl.textContent = engine.needsCompatibleVoice ? 'Use compatible voice (326 MB)'
-      : engine.state === 'failed' ? 'Try again' : 'Download now';
+    downloadEl.textContent = engine.state === 'failed' ? 'Try again' : 'Download now';
     downloadEl.style.display = !busy && engine.state !== 'unsupported' &&
-      ((!engine.cachedBytes && engine.state === 'idle') || engine.state === 'failed' || engine.needsCompatibleVoice) ? '' : 'none';
-    retryFP16El.hidden = busy || !engine.needsCompatibleVoice;
-    removeEl.style.display = engine.cachedBytes || engine.hasCheckpoints || busy || engine.needsCompatibleVoice ? '' : 'none';
+      ((!engine.cachedBytes && engine.state === 'idle') || engine.state === 'failed') ? '' : 'none';
+    removeEl.style.display = engine.cachedBytes || engine.hasCheckpoints || busy ? '' : 'none';
     removeEl.disabled = changing;
-    downloadEl.onclick = () => changeVoice({ action: 'prepareEngine', mode: engine.needsCompatibleVoice ? 'compatible' : undefined });
     clearTimeout(engineTimer);
     engineTimer = setTimeout(refreshEngine, busy ? 700 : 5000);
   }
@@ -171,7 +167,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     changing = true;
     errorMessage = '';
     statusEl.textContent = message.action === 'unloadEngine' ? 'Removing downloaded voice…' : 'Checking voice download…';
-    for (const button of [downloadEl, retryFP16El, removeEl]) button.disabled = true;
+    for (const button of [downloadEl, removeEl]) button.disabled = true;
     try {
       if (!(await chrome.runtime.sendMessage(message))?.ok) throw new Error('Voice change failed');
     } catch {
@@ -180,12 +176,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         : 'Could not start voice setup. Try again.';
     } finally {
       changing = false;
-      for (const button of [downloadEl, retryFP16El, removeEl]) button.disabled = false;
+      for (const button of [downloadEl, removeEl]) button.disabled = false;
       refreshEngine();
     }
   }
 
-  retryFP16El.addEventListener('click', () => changeVoice({ action: 'prepareEngine', mode: 'retry-fp16' }));
+  downloadEl.addEventListener('click', () => changeVoice({ action: 'prepareEngine' }));
   removeEl.addEventListener('click', () => changeVoice({ action: 'unloadEngine' }));
   refreshEngine();
 });

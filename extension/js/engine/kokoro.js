@@ -8,8 +8,9 @@ import { downloadModel, DownloadError } from './model-download.js';
 import { toPhonemes } from './phonemes.js';
 import { pageWords, sounds, spokenSounds, alignWords, voicedSpan, estimateWordTimings } from './timings.js';
 
-// The export of Kokoro-82M that also returns how long each phoneme lasts
-const { id: MODEL_ID, revision, upstream, models, cachedResponse, legacyCacheName } = ReaderBuddyModels;
+// The export of Kokoro-82M that also returns how long each phoneme lasts,
+// pinned in model-catalog.js. Always fp32: fp16 makes the voice noisy (D-001).
+const { id: MODEL_ID, revision, upstream, model: MODEL, cachedResponse, legacyCacheName } = ReaderBuddyModels;
 export const SAMPLE_RATE = 24000;
 export const MIN_SPEED = 0.5;
 export const MAX_SPEED = 4.0;
@@ -44,16 +45,6 @@ export const resolveVoice = (voice) => VOICES.some(([id]) => id === voice) ? voi
 const MAX_PHONEMES = 500;
 
 export class UnsupportedError extends Error {}
-export class VoiceSetupRequiredError extends Error {
-  constructor() {
-    super('The built-in voice needs setup. Open Settings → Voice engine and choose Download now or Try again.');
-  }
-}
-export class CompatibleVoiceError extends Error {
-  constructor() {
-    super('FP16 could not start. In Settings → Voice engine, choose Use compatible voice (326 MB) or Retry FP16.');
-  }
-}
 
 // Harmless notices that chrome://extensions would list as errors:
 // - the download code warns when a file comes without a size header (it grows its buffer instead)
@@ -82,8 +73,8 @@ async function loadMetadata() {
     try {
       response = await fetch(url, { signal: AbortSignal.timeout(20000) });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      // Read the whole body before initialization, so a network failure can
-      // never be mistaken for an FP16 compatibility failure.
+      // Read the whole body now, so a network failure shows as a download
+      // error rather than as a failure to start the model
       const body = await response.blob();
       response = new Response(body, { headers: response.headers });
     } catch {
@@ -104,9 +95,11 @@ export class KokoroEngine {
     this.wordSoundCache = new Map(); // "accent:word" -> its sounds
   }
 
-  load(policy, onProgress, allowDownload) {
+  // Download (first time only) and start the model. report(status) receives
+  // { state, loaded, total, ... } updates. Safe to call again: returns the same load.
+  load(report) {
     if (!this.loading) {
-      this.loading = this._load(policy, onProgress, allowDownload).catch(error => {
+      this.loading = this._load(report).catch(error => {
         this.tts = null;
         this.loading = null;
         throw error;
@@ -115,40 +108,20 @@ export class KokoroEngine {
     return this.loading;
   }
 
-  async _load(policy, report, allowDownload) {
+  async _load(report) {
     const adapter = self.navigator && navigator.gpu ? await navigator.gpu.requestAdapter().catch(() => null) : null;
     if (!adapter) throw new UnsupportedError('WebGPU is not available in this browser');
 
-    const cachedFP32 = await cachedResponse(models.fp32).catch(() => undefined);
-    const fp16Supported = adapter.features.has('shader-f16');
-    if (policy.fp16Failed && !policy.preferFP32 && fp16Supported && !cachedFP32) {
-      throw new CompatibleVoiceError();
-    }
-    const model = cachedFP32 || policy.preferFP32 || !fp16Supported ? models.fp32 : models.fp16;
-    const cached = cachedFP32 || await cachedResponse(model).catch(() => undefined);
-    if (!cached && !allowDownload) throw new VoiceSetupRequiredError();
-    const update = status => report({ model: model.dtype, total: model.bytes, etaSeconds: null, ...status });
+    const update = status => report({ model: MODEL.dtype, total: MODEL.bytes, etaSeconds: null, ...status });
     update({ state: 'checking', loaded: 0 });
-    const weights = cached ? { response: cached, saved: true } : await downloadModel(model, update);
+    const cached = await cachedResponse().catch(() => undefined);
+    const weights = cached ? { response: cached, saved: true } : await downloadModel(MODEL, update);
     const metadata = await loadMetadata();
-    update({ state: 'starting', loaded: model.bytes, saved: weights.saved });
-    try {
-      await this._initialize(model, weights.response, metadata);
-    } catch (error) {
-      if (model.dtype !== 'fp16') throw error;
-      console.warn('FP16 voice initialization failed:', error);
-      // An existing FP32 cache wins selection above. Check again in case
-      // another context completed the cache between selection and warm-up.
-      const fallback = await cachedResponse(models.fp32).catch(() => undefined);
-      if (!fallback) throw new CompatibleVoiceError();
-      this.tts = null;
-      report({ state: 'starting', model: 'fp32', loaded: models.fp32.bytes,
-        total: models.fp32.bytes, saved: true });
-      await this._initialize(models.fp32, fallback, await loadMetadata());
-    }
+    update({ state: 'starting', loaded: MODEL.bytes, saved: weights.saved });
+    await this._initialize(weights.response, metadata);
   }
 
-  async _initialize(model, weights, metadata) {
+  async _initialize(weights, metadata) {
     // ONNX Runtime's WebAssembly files ship with the extension (no CDN)
     env.wasmPaths = new URL('../../lib/tts/', import.meta.url).href;
 
@@ -159,12 +132,12 @@ export class KokoroEngine {
     modelEnv.allowRemoteModels = false;
     modelEnv.useCustomCache = true;
     modelEnv.customCache = {
-      match: async url => url === model.url ? weights : metadata.get(url)?.clone(),
+      match: async url => url === MODEL.url ? weights : metadata.get(url)?.clone(),
       put: async () => {}
     };
     let tts;
     try {
-      tts = await KokoroTTS.from_pretrained(MODEL_ID, { dtype: model.dtype, device: 'webgpu' });
+      tts = await KokoroTTS.from_pretrained(MODEL_ID, { dtype: MODEL.dtype, device: 'webgpu' });
     } finally {
       metadata.clear();
       modelEnv.useCustomCache = false;

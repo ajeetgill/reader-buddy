@@ -16,7 +16,7 @@ Reader Buddy reads selected text, articles, and documents aloud. It has no accou
 
 ## Network requests
 
-- **Voice assets.** The built-in engine downloads a model of about 163 MB on FP16-capable devices or 326 MB for the compatible model. It can start this download automatically after installation. The extension stores partial downloads so they can resume in the same Chrome profile. Individual voice files are fetched when first needed. Hugging Face and its download hosts receive the requests and your IP address. These requests contain the requested model or voice file and do not contain the reading text or page address. The browser caches the assets for reuse.
+- **Voice assets.** The built-in engine downloads a model of about 326 MB. It can start this download automatically after installation. The extension stores partial downloads so they can resume in the same Chrome profile. Individual voice files are fetched when first needed. Hugging Face and its download hosts receive the requests and your IP address. These requests contain the requested model or voice file and do not contain the reading text or page address. The browser caches the assets for reuse.
 - **Online PDFs.** When you ask Reader Buddy to open a PDF from a URL, it fetches the document from that URL, using browser credentials where available. The website hosting the PDF receives the request. A file you select from your device is read directly from that device.
 - **Server availability.** In Automatic and Local server modes, the extension checks for the optional server on your device. The server may obtain model or voice files from their providers when first needed.
 

@@ -1,0 +1,36 @@
+#!/bin/sh
+# Reader Buddy pre-commit hook (see AGENTS.md → "The pre-commit hook").
+# Enable once per clone:  git config core.hooksPath .githooks
+#
+# 1. A commit that changes code must also update docs/agents/STATUS.md, so the
+#    next agent or person knows what changed and what to do next.
+#    Skip only this check with:  RB_SKIP_STATUS=1 git commit ...
+# 2. The fast tests (extension and PDF, about 15 s) must pass.
+
+ROOT="$(git rev-parse --show-toplevel)" || exit 1
+STAGED="$(git diff --cached --name-only --diff-filter=ACMRD)"
+
+if [ -z "$RB_SKIP_STATUS" ] &&
+   echo "$STAGED" | grep -qE '^(extension|backend|tools|tests)/' &&
+   ! echo "$STAGED" | grep -qx 'docs/agents/STATUS.md'; then
+  echo "pre-commit: this commit changes code but not docs/agents/STATUS.md." >&2
+  echo "  Update STATUS.md (what changed, the exact next step, what you verified) and stage it." >&2
+  echo "  For a trivial change STATUS doesn't describe: RB_SKIP_STATUS=1 git commit ..." >&2
+  exit 1
+fi
+
+# Tests only matter when something they cover changed
+if echo "$STAGED" | grep -qE '^(extension|tests|tools)/'; then
+  if [ ! -d "$ROOT/tests/node_modules" ]; then
+    echo "pre-commit: run 'cd tests && npm install' once so the tests can run." >&2
+    exit 1
+  fi
+  echo "pre-commit: running fast tests..." >&2
+  if ! OUT="$(cd "$ROOT/tests" && node run-all.mjs --fast 2>&1)"; then
+    echo "$OUT" | sed -n '/test files passed/,$p' >&2
+    echo "pre-commit: fast tests failed (full output: cd tests && npm run test:fast)." >&2
+    exit 1
+  fi
+  echo "$OUT" | grep 'test files passed' >&2
+fi
+exit 0

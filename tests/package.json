@@ -5,7 +5,8 @@
   "scripts": {
     "test": "node run-all.mjs",
     "test:browser": "node run-all.mjs --browser",
-    "test:release": "node run-all.mjs --release"
+    "test:release": "node run-all.mjs --release",
+    "test:fast": "node run-all.mjs --fast"
   },
   "devDependencies": {
     "jsdom": "^24.1.3",

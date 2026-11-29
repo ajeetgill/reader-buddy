@@ -1,0 +1,103 @@
+# Status
+
+> **Update this file at the start and end of every work session** (see AGENTS.md). Keep it short and current. Move finished detail to git history and settled questions to DECISIONS.md.
+
+- **Last updated:** 2026-11-28 · Claude Code · branch `fix/voice-quality-and-download`
+- **Current goal:** Fix the noisy built-in voice and the slow first download, and stop future agents from going astray.
+- **Branches:**
+  - `main` = `89cbce8`, the last good release-prep commit.
+  - `wip/codex-2026-11-26` holds Codex's uncommitted work exactly as it was found (for reference only).
+  - `fix/voice-quality-and-download` is current.
+
+## Plan for this goal
+
+The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-quality-and-download.md`](plans/2026-11-28-voice-quality-and-download.md); summarized below. Mark items `[x]` when done. When a step is in progress, put **IN PROGRESS** and the exact next action on it.
+
+- [x] **0. Snapshot.** Codex's work is committed to `wip/codex-2026-11-26`; the fix branch was created from it.
+- [x] **1. Handoff system:**
+  - `AGENTS.md`, `CLAUDE.md`, this file, `DECISIONS.md`
+  - the `.githooks/pre-commit` hook
+  - `NEXT_STEPS.md` folded in here
+- [ ] **2. Voice quality: fp32 only** (D-001)
+  - Remove the fp16 policy, Retry FP16 and compatible-voice UI.
+  - Delete the leftover fp16 file at startup.
+  - Version the replay cache (D-005).
+  - Play starts the download again (I5).
+  - Docs back to 326 MB.
+  - Invariant test.
+- [ ] **3. Download pipeline** (D-003)
+  - Log a timing breakdown, then compare against `curl` on the same network.
+  - Fixes: one buffer, non-blocking 16 MiB checkpoints, hash once, automatic resume with backoff (2/5/15/30/60 s).
+  - Settings shows the last setup time.
+- [ ] **4. `npm run test:voice`**
+  - Real model in Chromium on WebGPU, 11 sentences.
+  - Pass criteria: RMS within ±10% of the fp32 baseline, the share of energy above 7 kHz no more than 1.5× the baseline, no non-finite samples.
+  - Writes WAV files for listening.
+- [ ] **5. Experiment: q8 on WebGPU (92 MB).** Adopt only if:
+  - it passes the step 4 tolerances
+  - it runs at least 3× faster than real time
+  - the user can't tell it from fp32 in a blind listen
+
+  Record the result in DECISIONS either way.
+- [ ] **6. System-voice fallback while downloading** (D-004)
+  - `chrome.tts`, local voices only, `tts` permission.
+  - Live-speech path in the player.
+  - "Natural voice ready — switch" button.
+  - Privacy policy and store listing updates.
+- [ ] **7. Verify Codex's other changes, then merge:**
+  - browser test (widget positioning, notices, playback) and a manual check on three sites
+  - `npm run test:release`
+  - merge into `main` once the user approves
+
+## Known issues
+
+- The built-in voice is noisy on this branch until step 2 lands: fp16 is selected on Apple Silicon.
+- Audio generated while fp16 was active is still in each website's replay cache. Step 2 bumps the cache version so it stops matching.
+- First download is 5–30× slower than the network allows (163 MB took 1–5 min against about 15 MB/s from `curl`). The cause is unmeasured; step 3 adds the timing breakdown.
+
+## Last verification
+
+- 2026-11-28, on `wip/codex-2026-11-26`: all 19 Node test files pass (`node` on each file in `tests/extension` and `tests/pdf`). This doesn't cover voice quality: the browser test uses a fake engine.
+- 2026-11-28 CDN probe: single stream 15.3 MB/s, 6 parallel ranges 14.2 MB/s.
+
+## Noticed, not done
+
+- `spike/package.json` has a `build` script for a `build.mjs` that doesn't exist. `spike/ext/lib` is restored from `node_modules` by hand (see `spike/.gitignore`).
+- `tests/crossfade-test-*` and `tests/performance-validation.js` are old manual checks that `npm test` doesn't run. Decide whether to keep them.
+- The replay cache lives in each website's origin, so "Clear cache" only clears the current site.
+
+## Roadmap (after the current goal)
+
+Moved from `NEXT_STEPS.md`, which was gitignored.
+
+1. **Publish on the Chrome Web Store** (privacy policy and listing; see `docs/privacy.md` and `docs/store-listing.md`; the new `tts` permission needs a justification). After that: Supertonic 3 in the browser, and a fallback for browsers without WebGPU.
+2. **More engines.** Pocket TTS for voice cloning. For engines without word timings, an alignment step would make the highlight exact.
+3. **OCR for scanned PDFs**, and EPUB ebooks.
+4. **Tables and footnotes in PDFs:** detect them, so they're skipped or read in a sensible order.
+5. **Remember where you stopped:** resume a page or PDF from the last sentence, and a list of recent reads.
+
+Ideas: export audio to a file; reading history; other browsers.
+
+### Before any release
+
+- Run `cd tests && npm run test:release`, and check that every group runs (none skipped).
+- Run `npm run test:voice` and listen to the WAV files.
+- Test with the server stopped (built-in voice), with it running, and with each "Voice engine runs" setting.
+- Test a first run in a fresh Chrome profile: the voice download, the system-voice fallback, and the timing line in the console.
+- Test all 11 voices, several speeds, and long texts (several chunks).
+- Test stop, pause and resume, and speed changes in the middle of a read.
+- Test server disconnect and reconnect.
+- Test PDFs (one and two columns, scanned, password-protected) and Word documents.
+- Test with reduced motion enabled.
+- Check memory use on long reads.
+
+### Already shipped (for orientation)
+
+- Word highlighting from Kokoro's real word timings.
+- British voices use British pronunciation.
+- Reading whole articles, "Read from here", and Alt+click.
+- PDF, Word and text files in the reader page.
+- Fast first audio (chunk ramp-up and warm-up).
+- The local server can start at login, frees the model when idle, and refuses web pages.
+- The built-in voice on WebGPU.
+- Pluggable server engines: Kokoro, plus Supertonic 3.

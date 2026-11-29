@@ -1,0 +1,101 @@
+# Decisions
+
+This log is append-only. It records design choices that a later change could undo by accident.
+
+- **To change a decision:** add a new entry that supersedes it, and set the old entry's status to `superseded by D-0xx`. Don't edit or delete old entries.
+- **Every entry needs evidence:** a measurement, a test or a source, plus a note on what would make it worth revisiting.
+
+Template:
+
+```
+## D-0xx: <title>
+- Date: YYYY-MM-DD · Status: accepted | superseded by D-0yy
+- Context: what problem or question led here
+- Decision: what we do
+- Evidence: numbers, commands, links
+- Revisit when: what new evidence would justify changing it
+```
+
+---
+
+## D-001: The built-in voice computes in fp32, never fp16
+<a id="d-001"></a>
+- **Date:** 2026-11-28 · **Status:** accepted
+- **Context:** On 2026-11-26 an agent made the fp16 model (163 MB) the default on GPUs that support `shader-f16`, which includes every Apple Silicon Mac. The aim was to halve the download. The voice became so noisy the words were hard to make out, and every test still passed.
+- **Decision:** Kokoro runs with fp32 arithmetic on WebGPU. Half-precision variants (`fp16`, `q4f16`, `q8f16`) are not allowed. A smaller download is only acceptable if the arithmetic stays fp32. Any change to the model or dtype must pass `npm run test:voice` and be approved by the user after listening.
+- **Evidence:**
+  - Loudness (RMS) per sentence from `spike/results/` (af_bella, 1×, Apple M-series):
+
+    | sentence | fp32 WebGPU | q8 WASM | fp16 WebGPU | fp16 / fp32 |
+    |---|---|---|---|---|
+    | Ready. | 0.0540 | 0.0529 | 0.0502 | 0.93 |
+    | The quick brown fox… | 0.0711 | 0.0697 | 0.0616 | 0.87 |
+    | Reader Buddy reads web pages… | 0.0742 | 0.0735 | 0.0448 | 0.60 |
+    | She sells sea shells… | 0.0794 | 0.0789 | 0.0366 | **0.46** |
+    | In 1998, the company… | 0.0830 | 0.0822 | 0.0539 | 0.65 |
+    | It was the best of times… | 0.0780 | 0.0765 | 0.0460 | 0.59 |
+    | The model predicts a duration… | 0.0835 | 0.0826 | 0.0499 | 0.60 |
+    | Hello world. | 0.0628 | 0.0637 | 0.0598 | 0.95 |
+
+  - fp32 and q8 agree within 1–3%, although they use different arithmetic on different hardware. fp16 falls further behind the longer the sentence, while word durations still match. So the duration predictor is fine and the waveform decoder breaks. That fits precision loss accumulating in the vocoder.
+  - The kokoro-js README recommends `dtype: "fp32"` with WebGPU: https://app.unpkg.com/kokoro-js@1.2.1/files/README.md
+- **Revisit when:** a new model export or ONNX Runtime release claims fp16 parity, *and* `test:voice` passes with it, *and* the user approves after listening.
+
+## D-002: Model files are pinned to a revision and checked by SHA-256
+<a id="d-002"></a>
+- **Date:** 2026-11-28 · **Status:** accepted
+- **Context:** The model used to be loaded from the Hugging Face `main` branch, so an upstream change could alter or break the voice without notice.
+- **Decision:**
+  - `extension/js/engine/model-catalog.js` names the repository revision, file, byte size and SHA-256 of the one model the extension uses.
+  - A download that doesn't match is discarded.
+  - Docs and UI quote the size from the catalog, and `project-invariants.test.mjs` checks that they do.
+  - Files listed in `obsoleteURLs` are deleted from users' machines at startup.
+- **Evidence:** `onnx-community/Kokoro-82M-v1.0-ONNX-timestamped` @ `dd4401a9add81ac692d20e240d22ec9dda82cc29`; `onnx/model.onnx` = 325,532,171 bytes.
+- **Revisit when:** switching models. Add the new file, move the old URL to `obsoleteURLs`, and bump `AUDIO_CACHE_VERSION` (D-005).
+
+## D-003: Model download: resumable, starts early, and Play always works
+<a id="d-003"></a>
+- **Date:** 2026-11-28 · **Status:** accepted
+- **Context:** A 326 MB first download is the slowest part of a first read. The previous implementation had three problems:
+  - It waited on a disk write every 4 MB inside the network loop.
+  - It made several full-size copies of the file.
+  - It refused to download when the user pressed Play.
+
+  Downloads of 163 MB took 1–5 minutes on a link where `curl` reached about 15 MB/s.
+- **Decision:**
+  - The download starts at install, at Chrome startup and when the service worker starts, unless the user chose the local server only.
+  - Pressing Play starts or joins the download.
+  - Progress is saved in IndexedDB so an interruption resumes. Checkpoint writes never block the network read.
+  - The file is held in one buffer, hashed once and stored once.
+  - Interruptions are retried automatically with backoff.
+  - Every setup logs a timing breakdown (`[Reader Buddy] voice setup: …`) so slowness can be measured, not guessed.
+- **Evidence:** On 2026-11-28 a single connection to the CDN measured 15.3 MB/s. Six parallel range requests measured 14.2 MB/s, so parallel downloading doesn't help on this link.
+- **Revisit when:** the timing line shows the extension below 70% of `curl` speed on the same network.
+
+## D-004: The system-voice fallback uses only voices that run on the device
+<a id="d-004"></a>
+- **Date:** 2026-11-28 · **Status:** accepted (to be implemented, see STATUS)
+- **Context:** While the natural voice downloads, Reader Buddy can read with the operating system's voices through `chrome.tts`. Some of the voices Chrome lists (the "Google …" voices) are network voices that send the text to Google.
+- **Decision:** Only voices with `remote !== true` are used. If no local voice exists, there is no fallback; the player shows download progress instead.
+- **Evidence:** Product promise in `docs/privacy.md`: nothing the user reads is sent anywhere.
+- **Revisit when:** never, as long as that promise stands.
+
+## D-005: Replay audio cache keys carry a version
+<a id="d-005"></a>
+- **Date:** 2026-11-28 · **Status:** accepted
+- **Context:** Generated audio is cached per website (IndexedDB in the page's origin) under a key of text, voice and speed. Audio generated by the noisy fp16 model kept replaying from that cache after the model was fixed. The extension can't clear other origins' storage.
+- **Decision:** The key includes `AUDIO_CACHE_VERSION`. Bump it whenever the audio a voice produces could change: a model, dtype, voice data or post-processing change. Old entries then stop matching and age out (30 days, or LRU).
+- **Evidence:** `audio-cache-manager.js` `generateCacheKey`. Version 2 was introduced with the fp32 fix.
+- **Revisit when:** the cache moves to extension storage and can be cleared centrally.
+
+## D-006: How agents hand work over
+<a id="d-006"></a>
+- **Date:** 2026-11-28 · **Status:** accepted
+- **Context:** Work went astray across agents. Changes were left uncommitted on `main`, there was no shared record of state or decisions, and the roadmap file was gitignored.
+- **Decision:**
+  - `AGENTS.md` is the single guide. `CLAUDE.md` imports it together with `docs/agents/STATUS.md`.
+  - STATUS.md is updated at the start and end of every session.
+  - Decisions go here.
+  - The pre-commit hook (`.githooks/`) runs the fast tests and requires a STATUS update with code changes.
+  - Invariant tests enforce the rules that matter most.
+- **Revisit when:** the process gets in the way more than it helps. Record why in a new entry.

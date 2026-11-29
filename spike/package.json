@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Phase 0 spike: Kokoro in an extension page (speed, word timings). Throwaway.",
   "scripts": {
-    "build": "node build.mjs",
+    "lib": "mkdir -p ext/lib && cp node_modules/kokoro-js/dist/kokoro.web.js node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.jsep.mjs node_modules/@huggingface/transformers/dist/ort-wasm-simd-threaded.jsep.wasm ext/lib/",
     "bench": "node run.mjs"
   },
   "dependencies": {

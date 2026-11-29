@@ -50,9 +50,10 @@ __pycache__/
 # Personal start shortcut
 Start Reader Buddy.command
 
-# Test dependencies
+# Test dependencies and outputs
 tests/node_modules/
+tests/.voice-profile/
+tests/voice/out/
 
-NEXT_STEPS.md
 # Packaged extension
 reader-buddy-*.zip

@@ -43,12 +43,10 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
   - It is part of `test:release`.
   - Verified both ways: fp32 passes at exactly 1.00× on every measure, and Codex's fp16 fails all 11 sentences (D-001 update).
   - The plan's "no non-finite samples" can't be checked after PCM16 conversion, so the test checks loudness and length instead.
-- [ ] **5. Experiment: q8 on WebGPU (92 MB).** Adopt only if:
-  - it passes the step 4 tolerances
-  - it runs at least 3× faster than real time
-  - the user can't tell it from fp32 in a blind listen
-
-  Record the result in DECISIONS either way.
+- [x] **5. Experiment: q8 on WebGPU (92 MB): rejected** (D-008)
+  - 0.6× real time (fp32 is 6.1×), and it fails 11 of 11 quality checks.
+  - fp32 stays.
+  - The only remaining way to a smaller download is self-hosting a converted model, which needs the user's decision.
 - [ ] **6. System-voice fallback while downloading** (D-004)
   - `chrome.tts`, local voices only, `tts` permission.
   - Live-speech path in the player.
@@ -62,10 +60,11 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 ## Known issues
 
 - Fixed in step 2 but not yet confirmed by ear: the noisy voice (fp16), and noisy audio in websites' replay caches (cache version 2 makes it miss). Confirm by listening (step 4's WAVs, or reloading the extension).
-- On a slow connection the first download takes minutes: 326 MB at 1–3 MB/s is 2–5 min or more. The code isn't the cause (D-007); steps 5 and 6 address it.
+- On a slow connection the first download takes minutes: 326 MB at 1–3 MB/s is 2–5 min or more. The code isn't the cause (D-007), and q8 isn't a usable smaller model (D-008). Step 6 (speak at once with the system voice) addresses it.
 
 ## Last verification
 
+- 2026-11-28, step 5: fp32 at 6.1× real time and 1.00× of the baseline. q8 via `--compare`: 0.6× real time, 11 of 11 failed.
 - 2026-11-28, after step 4: `npm run test:voice` passes (13 checks, fp32 at 1.00× of the baseline). `--compare` on the fp16 snapshot fails 11 of 11.
 - 2026-11-28, after step 3:
   - `npm run test:fast`: all pass, including the new `voice-setup.test.mjs` (10 checks).

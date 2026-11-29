@@ -64,7 +64,7 @@ CAPTURE = """() => {
     if (typeof id === 'string' && id.startsWith('vq-')) {
       const read = self.__vq[id] ||= { chunks: [], done: false, error: null };
       if (message.action === 'audioChunk') read.chunks.push(message.chunk);
-      else if (message.action === 'streamEnd') read.done = true;
+      else if (message.action === 'streamEnd') { read.done = true; read.end = performance.now(); }
       else if (message.action === 'readFailed' || message.action === 'showError') { read.error = message.message || 'failed'; read.done = true; }
       return Promise.resolve();
     }
@@ -73,7 +73,7 @@ CAPTURE = """() => {
 }"""
 
 START = """({ id, text }) => {
-  self.__vq[id] = { chunks: [], done: false, error: null };
+  self.__vq[id] = { chunks: [], done: false, error: null, start: performance.now() };
   pendingRequests.set(id, { tabId: -1, backend: browserBackend, timestamp: Date.now() });
   browserBackend.tts({ requestId: id, text, voice: 'af_bella', speed: 1 })
     .catch(e => { self.__vq[id].error = String(e); self.__vq[id].done = true; });
@@ -107,7 +107,7 @@ METRICS = """(id) => {
   let all = 0, hi = 0, peak = 0;
   for (let i = 0; i < n; i++) { all += x[i] * x[i]; hi += high[i] * high[i]; peak = Math.max(peak, Math.abs(x[i])); }
   return { samples: n, seconds: n / fs, rms: Math.sqrt(all / Math.max(1, n)), peak, hfShare: all ? hi / all : 0,
-           pcm: read.chunks };
+           speed: read.end ? (n / fs) / ((read.end - read.start) / 1000) : 0, pcm: read.chunks };
 }"""
 
 def write_wav(path, chunks):
@@ -179,8 +179,10 @@ async def main():
                 hf = r['hfShare'] / b['hfShare'] if b['hfShare'] else 0
                 dur = abs(r['seconds'] / b['seconds'] - 1)
                 good = not r['error'] and loud <= RMS_TOLERANCE and hf <= HF_RATIO_LIMIT and dur <= DURATION_TOLERANCE
-                print(ok(good), f"{r['text'][:44]:44s} loudness {r['rms'] / b['rms']:.2f}×  >7 kHz {hf:.2f}×  length {r['seconds'] / b['seconds']:.2f}×"
+                print(ok(good), f"{r['text'][:44]:44s} loudness {r['rms'] / b['rms']:.2f}×  >7 kHz {hf:.2f}×  length {r['seconds'] / b['seconds']:.2f}×  {r['speed']:.1f}× real time"
                       f"{'  error: ' + r['error'] if r['error'] else ''}")
+            total = sum(r['seconds'] for r in results) / sum(r['seconds'] / r['speed'] for r in results if r['speed'])
+            print(f'synthesis speed overall: {total:.1f}× real time (fp32 on the reference Mac: about 6×)')
             print(f'WAV files: {OUT.relative_to(TESTS)}/00.wav … {len(SENTENCES) - 1:02d}.wav')
         finally:
             await ctx.close()

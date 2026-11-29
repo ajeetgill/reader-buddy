@@ -126,3 +126,20 @@ Template:
 - **Revisit when:**
   - a "Last setup" line shows MB/s far below what `curl` gets on the same network, or
   - "saving progress" takes more than a few seconds, for example on slow disks.
+
+## D-008: The 92 MB q8 model is rejected for WebGPU; fp32 (326 MB) stays
+<a id="d-008"></a>
+- **Date:** 2026-11-28 · **Status:** accepted
+- **Context:** A smaller download would shorten first runs on slow connections (D-007). In the November spike, `model_quantized.onnx` (q8, 92 MB) sounded like fp32 when run on WASM, but it was too slow there (0.85× real time). It had never been tried on WebGPU.
+- **Decision:** Don't use q8. The built-in voice stays on fp32 (326 MB).
+- **Evidence:**
+  - Method: `tests/browser/voice-quality.test.py --compare` on a copy of the extension whose catalog names `onnx/model_quantized.onnx` (92,361,055 bytes, SHA-256 `c0c02b32…`). This Mac, Chromium 158, WebGPU.
+  - Speed: **0.6× real time** overall (0.5–0.7× per sentence), against 6.1× for fp32 in the same run. Playback would stall constantly.
+  - Quality: fails 11 of 11 sentences.
+    - energy above 7 kHz is 0.9–6.3× the fp32 baseline
+    - loudness is 0.79–0.96×
+    - lengths are off by up to 37% ("Ready." 0.63×, "What do you think about that?" 1.27×)
+  - Likely cause, not verified: ONNX Runtime's WebGPU backend lacks kernels for the integer operations and runs them on the CPU instead. The offscreen document isn't cross-origin isolated, so that CPU work gets a single thread.
+- **Revisit when:**
+  - ONNX Runtime's WebGPU backend gains integer MatMul and Conv kernels (re-run the same `--compare`), **or**
+  - the user decides to host a converted model (fp16-stored weights, fp32 arithmetic, about 163 MB). That would need an account to host it, a new decision and a privacy-policy update.

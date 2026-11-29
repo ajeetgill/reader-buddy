@@ -92,7 +92,7 @@ class AudioCacheManager {
       this.stats.memoryHits++;
       this.updateMemoryLRU(key);
       console.log('[AudioCache] Memory cache hit:', key.substring(0, 8));
-      return memoryEntry.data;
+      return CachedAudioData.from(memoryEntry.data);
     }
     
     // Check IndexedDB
@@ -102,6 +102,8 @@ class AudioCacheManager {
         this.stats.hits++;
         this.stats.dbHits++;
         
+        // IndexedDB returns a plain copy without the class's methods: rebuild it
+        dbEntry.data = CachedAudioData.from(dbEntry.data);
         // Promote to memory cache
         this.addToMemoryCache(key, dbEntry);
         
@@ -339,6 +341,12 @@ class CachedAudioData {
   constructor(chunks, metadata) {
     this.chunks = chunks; // Array of ArrayBuffers
     this.metadata = metadata; // { sampleRate, duration, totalSamples, etc. }
+  }
+
+  // Entries read back from IndexedDB are plain { chunks, metadata } copies
+  // (stored objects lose their class), so turn them back into CachedAudioData
+  static from(data) {
+    return data instanceof CachedAudioData ? data : new CachedAudioData(data.chunks, data.metadata);
   }
   
   // Convert to format expected by streaming player

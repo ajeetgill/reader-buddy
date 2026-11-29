@@ -3,13 +3,34 @@
 > **Update this file at the start and end of every work session** (see AGENTS.md). Keep it short and current. Move finished detail to git history and settled questions to DECISIONS.md.
 
 - **Last updated:** 2026-11-28 · Claude Code · branch `fix/voice-quality-and-download` (steps 0–6 done; 7 waits for the user)
-- **Current goal:** Fix the noisy built-in voice and the slow first download, and stop future agents from going astray.
+- **Current goal (second round, the user's feedback of 2026-11-28):**
+  - Fix the replay-cache error.
+  - Remove the system-voice fallback: the user doesn't want it.
+  - **Ship the natural voice inside the extension**, so it's ready when installation finishes, like an app.
+  - Plan: [`plans/2026-11-28-bundled-voice.md`](plans/2026-11-28-bundled-voice.md)
+- **First round:** fp32 fix, handoff system, voice test. Done; see the checklist below.
 - **Branches:**
   - `main` = `89cbce8`, the last good release-prep commit.
   - `wip/codex-2026-11-26` holds Codex's uncommitted work exactly as it was found (for reference only).
   - `fix/voice-quality-and-download` is current.
 
-## Plan for this goal
+## Second round (current)
+
+- [x] **A. Replay-cache error fixed.**
+  - `CachedAudioData.from()` rebuilds entries read back from IndexedDB. The bug dates from July 2025: every replay after a reload failed and the audio was generated again.
+  - `tests/extension/audio-cache.test.js` fails on the old code and passes on the new.
+- [ ] **B. Revert the system-voice fallback** (`git revert 787c3dd`). D-004 becomes superseded.
+- [ ] **C. Bundle the voice:**
+  - the voice files live in `extension/models/kokoro/` (gitignored)
+  - `tools/fetch-model.mjs` fetches them
+  - the engine loads from the package; all download code is deleted
+  - startup frees the old caches
+- [ ] **D. Tests and guards:**
+  - invariants: no Hugging Face URLs at runtime; model files match the catalog
+  - the voice test runs with networking blocked
+- [ ] **E. Docs:** privacy, store listing, README, QUICKSTART, AGENTS, D-009. Then `test:release`, packaging, and the user's check before merging.
+
+## First round
 
 The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-quality-and-download.md`](plans/2026-11-28-voice-quality-and-download.md); summarized below. Mark items `[x]` when done. When a step is in progress, put **IN PROGRESS** and the exact next action on it.
 

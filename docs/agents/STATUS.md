@@ -2,7 +2,7 @@
 
 > **Update this file at the start and end of every work session** (see AGENTS.md). Keep it short and current. Move finished detail to git history and settled questions to DECISIONS.md.
 
-- **Last updated:** 2026-11-28 · Claude Code · branch `fix/voice-quality-and-download`
+- **Last updated:** 2026-11-28 · Claude Code · branch `fix/voice-quality-and-download` (steps 0–6 done; 7 waits for the user)
 - **Current goal:** Fix the noisy built-in voice and the slow first download, and stop future agents from going astray.
 - **Branches:**
   - `main` = `89cbce8`, the last good release-prep commit.
@@ -56,10 +56,18 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
     - browser test with a stubbed `chrome.tts`: local voice chosen, words light up, Switch moves to the built-in voice
   - **Needs the user:** listen with a real macOS voice. Headless tests can't hear it. To try it: Settings → Remove downloaded voice, reload a page, press play.
   - Limits, on purpose: skip and seek are disabled while this voice reads (there's no audio to move around in), and these reads aren't put in the replay cache.
-- [ ] **7. Verify Codex's other changes, then merge:**
-  - browser test (widget positioning, notices, playback) and a manual check on three sites
-  - `npm run test:release`
-  - merge into `main` once the user approves
+- [ ] **7. Verify Codex's other changes, then merge.** **IN PROGRESS. Next action: the user listens and approves, then merge `fix/voice-quality-and-download` into `main`.**
+  - Done:
+    - Codex's widget positioning passes its 5 browser checks.
+    - His notices, backend and resumable-download changes pass.
+    - `npm run test:release`: 32 files, 333 checks, 0 skipped.
+  - Waiting on the user, in Chrome with the extension reloaded:
+    1. A paragraph sounds clean.
+    2. Settings shows "Voice ready (326 MB on this computer)" and a "Last setup" line.
+    3. The system voice reads during a fresh download, and Switch works.
+    4. Wi-Fi off and on in the middle of a download: it resumes by itself.
+    5. The widget looks right on two or three real sites.
+  - Then merge (the user's call), and push if they want.
 
 ## Known issues
 
@@ -68,6 +76,9 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 
 ## Last verification
 
+- 2026-11-28, end of session: `cd tests && npm run test:release` passed every group: 32 files, 333 checks, 0 skipped.
+  - Environment: Python Playwright 1.65.1 in a scratch venv, with `READER_BUDDY_BROWSER_PYTHON` pointing at it and `PLAYWRIGHT_BROWSERS_PATH` pointing at its Chromium build 1254. The scratch venv is temporary.
+  - To run the browser and voice tests again, install Playwright somewhere lasting: `python3 -m venv ~/.venvs/rb-tests && ~/.venvs/rb-tests/bin/pip install playwright==1.65.1 && ~/.venvs/rb-tests/bin/python -m playwright install chromium`, then set `READER_BUDDY_BROWSER_PYTHON=~/.venvs/rb-tests/bin/python`.
 - 2026-11-28, step 5: fp32 at 6.1× real time and 1.00× of the baseline. q8 via `--compare`: 0.6× real time, 11 of 11 failed.
 - 2026-11-28, after step 4: `npm run test:voice` passes (13 checks, fp32 at 1.00× of the baseline). `--compare` on the fp16 snapshot fails 11 of 11.
 - 2026-11-28, after step 3:

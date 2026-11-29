@@ -90,6 +90,7 @@ export class KokoroEngine {
   constructor() {
     this.tts = null;
     this.loading = null;
+    this.timings = null;     // how the last load spent its time (see _load)
     this.lastOutputs = null;
     this.tokenText = new Map();     // token id -> its text
     this.wordSoundCache = new Map(); // "accent:word" -> its sounds
@@ -109,6 +110,7 @@ export class KokoroEngine {
   }
 
   async _load(report) {
+    const began = performance.now();
     const adapter = self.navigator && navigator.gpu ? await navigator.gpu.requestAdapter().catch(() => null) : null;
     if (!adapter) throw new UnsupportedError('WebGPU is not available in this browser');
 
@@ -116,12 +118,19 @@ export class KokoroEngine {
     update({ state: 'checking', loaded: 0 });
     const cached = await cachedResponse().catch(() => undefined);
     const weights = cached ? { response: cached, saved: true } : await downloadModel(MODEL, update);
+    let started = performance.now();
     const metadata = await loadMetadata();
+    const metadataMs = performance.now() - started;
     update({ state: 'starting', loaded: MODEL.bytes, saved: weights.saved });
-    await this._initialize(weights.response, metadata);
+    const { startMs, warmupMs } = await this._initialize(weights.response, metadata);
+    // Where setup time went: logged by engine-worker.js and shown in Settings (D-003)
+    this.timings = { bytes: MODEL.bytes, downloaded: !cached, ...weights.timings,
+      metadataMs, startMs, warmupMs, totalMs: performance.now() - began, finishedAt: Date.now() };
   }
 
+  // Returns { startMs, warmupMs }
   async _initialize(weights, metadata) {
+    const started = performance.now();
     // ONNX Runtime's WebAssembly files ship with the extension (no CDN)
     env.wasmPaths = new URL('../../lib/tts/', import.meta.url).href;
 
@@ -152,9 +161,12 @@ export class KokoroEngine {
       return outputs;
     };
     this.tts = tts;
+    const startMs = performance.now() - started;
 
     // The first run compiles the GPU programs (a second or two); do it now
+    const warming = performance.now();
     await this._speak('Ready.', DEFAULT_VOICE, 1, true);
+    return { startMs, warmupMs: performance.now() - warming };
   }
 
   _tokens(ids) {

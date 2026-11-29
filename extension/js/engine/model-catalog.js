@@ -53,6 +53,22 @@ globalThis.ReaderBuddyModels = (() => {
     }
   }
 
+  // One line saying where the last setup's time went (kokoro.js fills in the
+  // timings). Logged by the voice worker and shown in Settings (D-003).
+  function setupSummary(t) {
+    if (!t) return '';
+    const sec = ms => `${(ms / 1000).toFixed(1)} s`;
+    const mb = bytes => `${Math.round(bytes / 1e6)} MB`;
+    const started = `started in ${sec(t.startMs + t.warmupMs)}`;
+    if (!t.downloaded) return `Already downloaded; ${started}.`;
+    if (!t.downloadMs) return `Put together from saved parts; verified in ${sec(t.verifyMs)}; ${started}.`;
+    const resumed = t.resumedFromBytes ? ` (resumed at ${mb(t.resumedFromBytes)})` : '';
+    const rate = t.downloadMs ? `, ${(t.downloadedBytes / 1e6 / (t.downloadMs / 1000)).toFixed(1)} MB/s` : '';
+    const waiting = t.checkpointWaitMs > 1000 ? `, ${sec(t.checkpointWaitMs)} of it saving progress` : '';
+    return `Downloaded ${mb(t.downloadedBytes)}${resumed} in ${sec(t.downloadMs)}${rate}${waiting}; ` +
+      `verified in ${sec(t.verifyMs)}, saved in ${sec(t.saveMs || 0)}; ${started}.`;
+  }
+
   return Object.freeze({ id, revision, upstream, cacheName, legacyCacheName, checkpointDatabase,
-    model, obsoleteURLs, cachedResponse, isDownloaded, progressText });
+    model, obsoleteURLs, cachedResponse, isDownloaded, progressText, setupSummary });
 })();

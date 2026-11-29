@@ -55,7 +55,7 @@ Template:
 
 ## D-003: Model download: resumable, starts early, and Play always works
 <a id="d-003"></a>
-- **Date:** 2026-11-28 · **Status:** accepted
+- **Date:** 2026-11-28 · **Status:** accepted; the pipeline rewrite in it (one buffer, non-blocking checkpoints) is **superseded by [D-007](#d-007)**: measured, and not needed
 - **Context:** A 326 MB first download is the slowest part of a first read. The previous implementation had three problems:
   - It waited on a disk write every 4 MB inside the network loop.
   - It made several full-size copies of the file.
@@ -99,3 +99,27 @@ Template:
   - The pre-commit hook (`.githooks/`) runs the fast tests and requires a STATUS update with code changes.
   - Invariant tests enforce the rules that matter most.
 - **Revisit when:** the process gets in the way more than it helps. Record why in a new entry.
+
+## D-007: Download pipeline: measured, no rewrite; slow first runs come from the network
+<a id="d-007"></a>
+- **Date:** 2026-11-28 · **Status:** accepted (supersedes the pipeline-rewrite part of D-003)
+- **Context:** D-003 assumed the downloader was slowing first runs, with an IndexedDB write awaited every 4 MB and several full-size copies. The plan was to measure first and fix after.
+- **Evidence:** this Mac, Chromium 158 headless, fresh profile each time, 2026-11-28. Scripts were kept outside the repo; re-create them from these descriptions if needed.
+
+  | What | Result |
+  |---|---|
+  | `curl`, first 48 MB of the model, same time | 11.6–15.3 MB/s |
+  | Chrome, plain `fetch` of the 326 MB model, body read and discarded | 13.7 s (26.3 MB/s; 1.3 s to first byte) |
+  | `downloadModel()` in an extension page (download, SHA-256, cache) | 12.6 s total; 0.75 s after the network finished |
+  | Real first run, fp32: service worker → offscreen → worker → `ready` | 18.9 s and 19.7 s: download 14–15 s at 21–23 MB/s, verify + save 1 s, model start 1.5–2.3 s |
+  | Same, Codex's fp16 snapshot (163 MB) | 12.1 s: download 7.6 s at 20.4 MB/s |
+
+- **Decision:**
+  - Don't rewrite the downloader. It is within about 5% of a plain fetch, and checkpoint writes cost well under a second.
+  - The 1–5 minutes the user saw for 163 MB means about 0.5–2.7 MB/s on their network at that time. At such speeds 326 MB takes 2–10 minutes, whatever the code does.
+  - The remedies are a smaller download (STATUS step 5, q8) and speaking at once with the system voice (D-004).
+  - Keep the timing breakdown, so the next slow setup can be diagnosed instead of guessed: the `[Reader Buddy] voice setup: …` console line, and "Last setup" in Settings.
+  - Keep from D-003: start early, Play joins the download, resumable checkpoints, and automatic resume with backoff (2/5/15/30/60 s).
+- **Revisit when:**
+  - a "Last setup" line shows MB/s far below what `curl` gets on the same network, or
+  - "saving progress" takes more than a few seconds, for example on slow disks.

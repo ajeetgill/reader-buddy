@@ -131,6 +131,10 @@ const serverBackend = createServerBackend({
 const browserBackend = createBrowserBackend({
   onEvent: handleBackendEvent,
   onEngineStatus(status) {
+    // Settings shows where the last setup's time went (D-003)
+    if (status.state === 'ready' && status.timings) {
+      chrome.storage.local.set({ voiceSetupTimings: status.timings }).catch(() => {});
+    }
     for (const [requestId, request] of pendingRequests) {
       if (request.backend === browserBackend && !streamingSessions.has(requestId)) {
         sendBrowserProgress(request.tabId, requestId, status);

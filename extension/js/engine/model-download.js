@@ -68,8 +68,10 @@ function validateResponse(response, model, offset) {
   }
 }
 
-async function readWeights(model, saved, checkpoint, clear, report) {
+// timings (filled in): resumedFromBytes, firstByteMs, downloadMs, checkpointWaitMs
+async function readWeights(model, saved, checkpoint, clear, report, timings) {
   let loaded = saved.reduce((bytes, chunk) => bytes + chunk.size, 0);
+  timings.resumedFromBytes = loaded;
   if (loaded === model.bytes) return saved;
 
   const controller = new AbortController();
@@ -81,16 +83,19 @@ async function readWeights(model, saved, checkpoint, clear, report) {
   resetTimer();
   try {
     report({ state: 'downloading', loaded, total: model.bytes });
+    const requested = performance.now();
     const response = await fetch(model.url, {
       signal: controller.signal,
       cache: 'no-store',
       headers: loaded ? { Range: `bytes=${loaded}-` } : {}
     });
+    timings.firstByteMs = performance.now() - requested;
     validateResponse(response, model, loaded);
     if (loaded && response.status === 200) {
       await clear();
       saved = [];
       loaded = 0;
+      timings.resumedFromBytes = 0;
       report({ state: 'downloading', loaded, total: model.bytes });
     }
     if (!response.body) throw new DownloadError('The voice download returned no data.');
@@ -116,7 +121,9 @@ async function readWeights(model, saved, checkpoint, clear, report) {
         loaded += count;
         if (written === block.length) {
           const blob = new Blob([block]);
+          const waited = performance.now();
           await checkpoint(loaded - written, blob);
+          timings.checkpointWaitMs += performance.now() - waited;
           saved.push(blob);
           block = new Uint8Array(Math.min(CHUNK_SIZE, model.bytes - loaded));
           written = 0;
@@ -135,6 +142,7 @@ async function readWeights(model, saved, checkpoint, clear, report) {
       }
     }
     if (loaded !== model.bytes) throw new DownloadError('The voice download ended early. Try again to resume.');
+    timings.downloadMs = performance.now() - requested;
     return saved;
   } catch (error) {
     if (controller.signal.aborted) throw new DownloadError('The voice download stalled. Try again to resume.');
@@ -156,7 +164,10 @@ async function verifiedBlob(model, chunks) {
   return blob;
 }
 
+// Download, verify and save the model. Returns { response, saved, timings }:
+// timings say where the time went (logged as "[Reader Buddy] voice setup: …").
 export async function downloadModel(model, report) {
+  const timings = { checkpointWaitMs: 0 };
   let database;
   let persistent = true;
   const loseCheckpoints = () => { persistent = false; };
@@ -178,19 +189,24 @@ export async function downloadModel(model, report) {
 
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const chunks = await readWeights(model, attempt === 0 ? saved : [], checkpoint, clear, report);
+        const chunks = await readWeights(model, attempt === 0 ? saved : [], checkpoint, clear, report, timings);
         report({ state: 'checking', loaded: model.bytes, total: model.bytes });
+        let started = performance.now();
         const blob = await verifiedBlob(model, chunks);
+        timings.verifyMs = performance.now() - started;
+        timings.downloadedBytes = model.bytes - timings.resumedFromBytes;
         const response = () => new Response(blob, {
           headers: { 'Content-Length': String(model.bytes), 'Content-Type': blob.type }
         });
+        started = performance.now();
         try {
           const cache = await caches.open(cacheName);
           await cache.put(model.url, response());
           await clear();
-          return { response: response(), saved: true };
+          timings.saveMs = performance.now() - started;
+          return { response: response(), saved: true, timings };
         } catch {
-          return { response: response(), saved: false };
+          return { response: response(), saved: false, timings };
         }
       } catch (error) {
         if (!error.restart) throw error;

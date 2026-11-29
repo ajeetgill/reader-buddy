@@ -12,8 +12,10 @@
 //        { type: 'engine_status', state, loaded, total, error }
 //          state: 'idle' | 'checking' | 'downloading' | 'starting' | 'ready' | 'unsupported' | 'failed'
 
+import './model-catalog.js';
 import { KokoroEngine, UnsupportedError, SAMPLE_RATE, effectiveSpeed } from './kokoro.js';
 import { streamRead } from './stream.js';
+import { loadWithRetry } from './setup-retry.js';
 
 const kokoro = new KokoroEngine();
 const engine = {
@@ -47,14 +49,16 @@ function ensureLoaded() {
 
 async function loadVoice() {
   setStatus({ state: 'checking', model: null, loaded: 0, total: 0, etaSeconds: null,
-    saved: undefined, error: null, retryable: false });
+    saved: undefined, error: null, retryable: false, retryInSeconds: null, timings: null });
   try {
-    await kokoro.load(setStatus);
-    setStatus({ state: 'ready', error: null });
+    // An interrupted download resumes by itself after a short wait (D-003)
+    await loadWithRetry(() => kokoro.load(setStatus), setStatus);
+    setStatus({ state: 'ready', error: null, retryInSeconds: null, timings: kokoro.timings });
+    console.info(`[Reader Buddy] voice setup: ${ReaderBuddyModels.setupSummary(kokoro.timings)}`);
   } catch (e) {
     const message = e && e.message || String(e);
     setStatus({ state: e instanceof UnsupportedError ? 'unsupported' : 'failed', error: message,
-      retryable: e.retryable === true });
+      retryable: e.retryable === true, retryInSeconds: null });
     throw e;
   }
 }

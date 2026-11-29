@@ -28,10 +28,14 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
   - `tests/extension/project-invariants.test.mjs` passes, and fails on an fp16 catalog.
   - Not done, by choice: storing the engine id in cache metadata. The version in the key is enough.
   - **Needs the user:** reload the extension, then listen to a paragraph. It should be clean now.
-- [ ] **3. Download pipeline** (D-003)
-  - Log a timing breakdown, then compare against `curl` on the same network.
-  - Fixes: one buffer, non-blocking 16 MiB checkpoints, hash once, automatic resume with backoff (2/5/15/30/60 s).
-  - Settings shows the last setup time.
+- [x] **3. Download pipeline** (D-003, D-007)
+  - **Measured first:** the downloader matches a plain fetch (12.6 s vs 13.7 s for 326 MB), and a real first run reaches ready in about 19 s at 21–23 MB/s. So there is no pipeline rewrite: the slowness came from the network (D-007).
+  - **Added:**
+    - automatic resume with backoff (`engine/setup-retry.js`, 2/5/15/30/60 s), shown in the player as "Connection lost · resuming in N s…"
+    - a timing breakdown (`setupSummary` in `model-catalog.js`), printed as a console line and shown as "Last setup" in Settings
+    - `tests/extension/voice-setup.test.mjs`
+  - **Kept, on purpose:** the alarm's single retry. It covers the offscreen document failing to start, which the worker's retry can't.
+  - **Not verified:** a real network drop in the middle of a download. Playwright's offline mode doesn't reach the offscreen worker. Manual check: turn Wi-Fi off mid-download and on again; it should resume by itself.
 - [ ] **4. `npm run test:voice`**
   - Real model in Chromium on WebGPU, 11 sentences.
   - Pass criteria: RMS within ±10% of the fp32 baseline, the share of energy above 7 kHz no more than 1.5× the baseline, no non-finite samples.
@@ -55,10 +59,13 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 ## Known issues
 
 - Fixed in step 2 but not yet confirmed by ear: the noisy voice (fp16), and noisy audio in websites' replay caches (cache version 2 makes it miss). Confirm by listening (step 4's WAVs, or reloading the extension).
-- First download is 5–30× slower than the network allows (163 MB took 1–5 min against about 15 MB/s from `curl`). The cause is unmeasured; step 3 adds the timing breakdown.
+- On a slow connection the first download takes minutes: 326 MB at 1–3 MB/s is 2–5 min or more. The code isn't the cause (D-007); steps 5 and 6 address it.
 
 ## Last verification
 
+- 2026-11-28, after step 3:
+  - `npm run test:fast`: all pass, including the new `voice-setup.test.mjs` (10 checks).
+  - Real fresh-profile first run with WebGPU, fp32: ready in 19.7 s. The summary reads "Downloaded 326 MB in 15.2 s, 21.4 MB/s; verified in 0.5 s, saved in 0.4 s; started in 1.6 s."
 - 2026-11-28, after step 2:
   - `cd tests && npm run test:fast`: 23 files, 217 checks, all pass.
   - `browser/extension.test.py`: 28 checks, all pass.

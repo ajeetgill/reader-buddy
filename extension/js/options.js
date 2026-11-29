@@ -120,6 +120,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const statusEl   = document.getElementById('engine-status');
   const downloadEl = document.getElementById('engine-download');
   const removeEl   = document.getElementById('engine-remove');
+  const lastSetupEl = document.getElementById('engine-last-setup');
   // Sizes come from the model catalog so they can't drift from the real file (D-002)
   const modelMB = Math.round(ReaderBuddyModels.model.bytes / 1e6);
   const HINTS = {
@@ -158,6 +159,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       ((!engine.cachedBytes && engine.state === 'idle') || engine.state === 'failed') ? '' : 'none';
     removeEl.style.display = engine.cachedBytes || engine.hasCheckpoints || busy ? '' : 'none';
     removeEl.disabled = changing;
+    // Where the last setup's time went, to tell a slow network from a slow computer
+    const { voiceSetupTimings: timings } = await chrome.storage.local.get('voiceSetupTimings');
+    lastSetupEl.hidden = !timings;
+    if (timings) {
+      const when = new Date(timings.finishedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+      lastSetupEl.textContent = `Last setup (${when}): ${ReaderBuddyModels.setupSummary(timings)}`;
+    }
     clearTimeout(engineTimer);
     engineTimer = setTimeout(refreshEngine, busy ? 700 : 5000);
   }

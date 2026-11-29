@@ -31,7 +31,7 @@ function createServerBackend(hooks) {
   let reconnectTimer = null;
   let reconnectAttempts = 0;
   let currentReconnectDelay = WS_RECONNECT_CONFIG.initialDelay;
-  let probing = false;
+  let connecting = null;
   // "Server not running" is announced once per outage, not after every round of retries
   let announcedServerDown = false;
   // ...and logged once too, so the console doesn't fill up while you use the built-in voice
@@ -64,29 +64,36 @@ function createServerBackend(hooks) {
     currentReconnectDelay = WS_RECONNECT_CONFIG.initialDelay;
   }
 
-  async function connect() {
-    if (!hooks.isEnabled()) return;
-    if (probing || (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING))) return;
-    probing = true;
+  function connect() {
+    if (!hooks.isEnabled()) return Promise.resolve(false);
+    if (connecting) return connecting;
+    if (socketOpen()) return Promise.resolve(true);
+    connecting = attemptConnection().finally(() => { connecting = null; });
+    return connecting;
+  }
+
+  async function attemptConnection() {
     const up = await serverIsUp();
-    probing = false;
+    if (!hooks.isEnabled()) return false;
     if (!up) {
       if (!loggedServerDown) {
         loggedServerDown = true;
         console.log('Reader Buddy server is not running; checking for it in the background (start it with backend/start_streaming.sh)');
       }
       if (hooks.isEnabled()) scheduleReconnect();
-      return;
+      return false;
     }
-    if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) return;
     console.log('Initializing WebSocket connection...');
 
     try {
       socket = new WebSocket(SERVER_WS_URL);
+      let settle;
+      const opened = new Promise(resolve => { settle = resolve; });
 
       socket.onopen = () => {
         console.log('WebSocket connected');
         isConnected = true;
+        settle(true);
         announcedServerDown = false;
         loggedServerDown = false;
         try { socket.send(JSON.stringify({ type: 'get_voices' })); } catch {}
@@ -106,6 +113,7 @@ function createServerBackend(hooks) {
         const wasConnected = isConnected;
         isConnected = false;
         socket = null;
+        settle(false);
 
         hooks.onConnection(false, wasConnected);
 
@@ -146,11 +154,13 @@ function createServerBackend(hooks) {
         console.log('WebSocket error (the server may have stopped)');
       };
 
+      return opened;
     } catch (error) {
       console.error('Failed to create WebSocket:', error);
 
       // Retry connection with exponential backoff
       scheduleReconnect();
+      return false;
     }
   }
 
@@ -199,6 +209,19 @@ function createServerBackend(hooks) {
 
     // The extension was switched back on: start looking again from scratch
     restart() { resetBackoff(); return connect(); },
+
+    // Automatic setup needs the outcome of the same probe as normal server
+    // discovery, with a single deadline covering HTTP and the WebSocket.
+    async waitForStartup() {
+      let timer;
+      try {
+        return await Promise.race([connect(), new Promise(resolve => {
+          timer = setTimeout(() => resolve(false), 2000);
+        })]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
 
     // The extension was switched off: stop looking
     stop() {

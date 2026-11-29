@@ -31,18 +31,31 @@ const BROWSER_VOICES = [
 function createBrowserBackend(hooks) {
   let port = null;
   let opening = null;       // the offscreen document being created
+  let generation = 0;
+  let replaceUnconnectedDocument = false;
   const portWaiters = new Set();
   const queuedReads = new Set();
   let engineStatus = { state: 'idle', loaded: 0, total: 0, error: null };
 
+  function setEngineStatus(status) {
+    engineStatus = status;
+    hooks.onEngineStatus?.(status);
+  }
+
+  function reportStartFailure(error) {
+    setEngineStatus({ state: 'failed', loaded: 0, total: 0, retryable: true,
+      error: error.message || String(error) });
+  }
+
   chrome.runtime.onConnect.addListener((p) => {
     if (p.name !== ENGINE_PORT_NAME) return;
     port = p;
+    replaceUnconnectedDocument = false;
     p.onMessage.addListener((message) => {
+      if (port !== p) return;
       if (message && message.type === 'engine_status') {
         const { type, ...status } = message;
-        engineStatus = status;
-        if (hooks.onEngineStatus) hooks.onEngineStatus(engineStatus);
+        setEngineStatus(status);
         return;
       }
       hooks.onEvent(message);
@@ -51,6 +64,9 @@ function createBrowserBackend(hooks) {
       void chrome.runtime.lastError;
       if (port !== p) return;
       port = null;
+      if (['checking', 'starting', 'downloading'].includes(engineStatus.state)) {
+        reportStartFailure(new Error('The voice engine disconnected while starting'));
+      }
       hooks.onDisconnect?.();
     });
     for (const ready of portWaiters) ready(p);
@@ -67,13 +83,16 @@ function createBrowserBackend(hooks) {
     if (port) return port;
     if (!opening) {
       opening = (async () => {
-        if (!(await hasDocument())) {
-          await chrome.offscreen.createDocument({
-            url: ENGINE_DOCUMENT,
-            reasons: ['WORKERS'],
-            justification: 'Runs the text-to-speech voice model in a worker, on this computer.'
-          });
+        if (await hasDocument()) {
+          if (!replaceUnconnectedDocument || port) return;
+          await chrome.offscreen.closeDocument();
         }
+        replaceUnconnectedDocument = false;
+        await chrome.offscreen.createDocument({
+          url: ENGINE_DOCUMENT,
+          reasons: ['WORKERS'],
+          justification: 'Runs the text-to-speech voice model in a worker, on this computer.'
+        });
       })().finally(() => { opening = null; });
     }
     await opening;
@@ -82,14 +101,11 @@ function createBrowserBackend(hooks) {
       const ready = (p) => { clearTimeout(timer); resolve(p); };
       const timer = setTimeout(() => {
         portWaiters.delete(ready);
+        replaceUnconnectedDocument = true;
         reject(new Error('The voice engine did not start'));
       }, 15000);
       portWaiters.add(ready);
     });
-  }
-
-  async function post(message) {
-    (await enginePort()).postMessage(message);
   }
 
   return {
@@ -101,8 +117,7 @@ function createBrowserBackend(hooks) {
     stop() {},
     keepAlive() {},
 
-    // It can take a read at any time (the model loads on the first one),
-    // unless this browser turned out not to support it
+    // A read can join setup unless this browser lacks WebGPU.
     isReady() { return engineStatus.state !== 'unsupported'; },
 
     // Send a read request; rejects if the engine can't be reached
@@ -110,8 +125,8 @@ function createBrowserBackend(hooks) {
       const { requestId } = request;
       queuedReads.add(requestId);
       try {
-        const connectedPort = await enginePort();
-        if (queuedReads.delete(requestId)) connectedPort.postMessage({ type: 'tts', ...request });
+        const [connectedPort, modelPolicy] = await Promise.all([enginePort(), hooks.modelPolicy()]);
+        if (queuedReads.delete(requestId)) connectedPort.postMessage({ type: 'tts', ...request, modelPolicy });
       } finally {
         queuedReads.delete(requestId);
       }
@@ -126,16 +141,31 @@ function createBrowserBackend(hooks) {
     getVoices() { return Promise.resolve(BROWSER_VOICES); },
 
     // Start downloading / loading the model before the first read
-    prepare() { return post({ type: 'prepare' }).catch(() => {}); },
+    async prepare(canPrepare = () => true) {
+      const canStart = () => ['idle', 'failed'].includes(engineStatus.state);
+      if (!canStart()) return;
+      const currentGeneration = generation;
+      try {
+        const connectedPort = await enginePort();
+        const modelPolicy = await hooks.modelPolicy();
+        if (!(await canPrepare()) || !canStart() || currentGeneration !== generation) return;
+        connectedPort.postMessage({ type: 'prepare', modelPolicy });
+        setEngineStatus({ state: 'checking', loaded: 0, total: 0, error: null });
+      } catch (error) {
+        if (currentGeneration === generation) reportStartFailure(error);
+      }
+    },
 
-    // Close the engine and free the model (the next read starts it again)
+    // Close the engine and release the initialized model.
     async unload() {
+      generation++;
       queuedReads.clear();
+      port = null;
+      await opening?.catch(() => {});
       port = null;
       hooks.onDisconnect?.();
       try { if (await hasDocument()) await chrome.offscreen.closeDocument(); } catch {}
-      engineStatus = { state: 'idle', loaded: 0, total: 0, error: null };
-      if (hooks.onEngineStatus) hooks.onEngineStatus(engineStatus);
+      setEngineStatus({ state: 'idle', loaded: 0, total: 0, error: null });
     },
 
     engineStatus() { return engineStatus; },

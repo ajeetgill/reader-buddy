@@ -6,9 +6,9 @@ let currentAudio = null;
 let floatingWidget = null;
 let selectedTextCache = null;
 let userDismissedText = null;
-let widgetPosition = { x: null, y: null };
 let isDragging = false;
 let dragOffset = { x: 0, y: 0 };
+let draggedPosition = null;
 
 const AudioState = {
   STOPPED: 'stopped',
@@ -81,8 +81,9 @@ async function savePreferences() {
 // ---- Dragging ----
 
 function startDragging(e) {
-  if (!floatingWidget) return;
+  if (!floatingWidget || e.button !== 0) return;
   isDragging = true;
+  draggedPosition = null;
   const rect = floatingWidget.getBoundingClientRect();
   dragOffset.x = e.clientX - rect.left;
   dragOffset.y = e.clientY - rect.top;
@@ -93,12 +94,7 @@ function startDragging(e) {
 
 function onDrag(e) {
   if (!isDragging || !floatingWidget) return;
-  const x = e.clientX - dragOffset.x;
-  const y = e.clientY - dragOffset.y;
-  floatingWidget.style.left = `${x}px`;
-  floatingWidget.style.top  = `${y}px`;
-  widgetPosition.x = x;
-  widgetPosition.y = y;
+  draggedPosition = positionWidget(e.clientX - dragOffset.x, e.clientY - dragOffset.y);
 }
 
 function stopDragging() {
@@ -107,9 +103,12 @@ function stopDragging() {
   document.removeEventListener('mouseup', stopDragging);
   if (floatingWidget) {
     floatingWidget.style.transition = '';
-    userPreferences.position = { x: widgetPosition.x, y: widgetPosition.y };
-    savePreferences();
+    if (draggedPosition) {
+      userPreferences.position = draggedPosition;
+      savePreferences();
+    }
   }
+  draggedPosition = null;
 }
 
 // ---- System initialization ----
@@ -180,27 +179,17 @@ document.addEventListener('mouseup', (e) => {
   if (e.target.closest('.reader-buddy-widget')) return;
   setTimeout(() => {
     try {
-      const selectedText = window.getSelection().toString().trim();
+      const selection = window.getSelection();
+      const selectedText = selection.toString().trim();
       if (!selectedText) return;
       // Require at least 3 words to avoid triggering on accidental selections
       if (selectedText.split(/\s+/).length < 3) return;
       // Don't re-show after the user explicitly dismissed the widget for this text
       if (selectedText === userDismissedText) return;
       selectedTextCache = selectedText;
-      const sel = window.getSelection();
-      if (sel.rangeCount > 0) lastSelectionRange = sel.getRangeAt(0).cloneRange();
-      if (floatingWidget) return;
-
-      const selection = window.getSelection();
-      if (selection.rangeCount === 0) return;
-      const rect = selection.getRangeAt(0).getBoundingClientRect();
-
-      let x = rect.left;
-      let y = rect.bottom + 10;
-      if (x + 320 > window.innerWidth)  x = window.innerWidth - 340;
-      if (y + 280 > window.innerHeight) y = rect.top - 290;
-
-      createFloatingWidget(x + window.scrollX, y + window.scrollY);
+      if (!selection.rangeCount) return;
+      lastSelectionRange = selection.getRangeAt(0).cloneRange();
+      if (!floatingWidget) createFloatingWidget(lastSelectionRange.getBoundingClientRect());
     } catch (err) {
       console.error('[Reader Buddy] Widget creation failed:', err);
     }
@@ -224,9 +213,7 @@ function caretAt(x, y) {
 }
 
 function ensureWidget() {
-  if (!floatingWidget) {
-    createFloatingWidget(window.innerWidth / 2 + window.scrollX, 60 + window.scrollY);
-  }
+  if (!floatingWidget) createFloatingWidget();
 }
 
 function readFromPoint(point) {
@@ -326,10 +313,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       const sel = window.getSelection();
       if (sel.rangeCount > 0 && !sel.isCollapsed) lastSelectionRange = sel.getRangeAt(0).cloneRange();
       if (!floatingWidget) {
-        createFloatingWidget(
-          window.innerWidth / 2 + window.scrollX,
-          60 + window.scrollY
-        );
+        createFloatingWidget(lastSelectionRange?.getBoundingClientRect());
       }
       playSelectedText();
       break;
@@ -357,13 +341,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     case 'engineStatus':
       if (request.requestId !== activeReadId || !extensionEnabled || !floatingWidget ||
           audioState !== AudioState.LOADING) break;
-      if (request.state === 'downloading') {
-        const pct = request.total ? ` ${Math.floor(100 * request.loaded / request.total)}%` : '';
-        showStatus(`Downloading the voice (first time only)${pct}`);
-      } else if (request.state === 'starting') {
-        showStatus('Starting the voice...');
-      } else if (request.state === 'ready') {
+      if (request.state === 'ready') {
         showStatus('Generating speech...');
+      } else {
+        const progress = ReaderBuddyModels.progressText(request);
+        if (progress) showStatus(progress);
       }
       break;
     case 'connectionFailed':

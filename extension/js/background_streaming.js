@@ -3,7 +3,22 @@
 
 // Voice backends: each turns a read request into stream_start / audio_chunk /
 // stream_end messages. See js/backends/.
-if (typeof importScripts === 'function') importScripts('backends/server-backend.js', 'backends/browser-backend.js');
+if (typeof importScripts === 'function') {
+  importScripts('engine/model-catalog.js', 'backends/server-backend.js', 'backends/browser-backend.js');
+}
+
+const VOICE_POLICY_KEYS = ['voiceFP16FailedRevision', 'voiceFP32ApprovedRevision'];
+const MODEL_REVISION = ReaderBuddyModels.revision;
+let voiceRemoval = null;
+
+async function modelPolicy() {
+  const settings = await chrome.storage.local.get([...VOICE_POLICY_KEYS, 'voiceRemoved']);
+  return {
+    voiceRemoved: settings.voiceRemoved === true,
+    fp16Failed: settings.voiceFP16FailedRevision === MODEL_REVISION,
+    preferFP32: settings.voiceFP32ApprovedRevision === MODEL_REVISION
+  };
+}
 
 let pendingRequests = new Map(); // Track pending TTS requests
 let streamingSessions = new Map(); // Track active streaming sessions
@@ -122,8 +137,12 @@ const serverBackend = createServerBackend({
 });
 
 const browserBackend = createBrowserBackend({
+  modelPolicy,
   onEvent: handleBackendEvent,
   onEngineStatus(status) {
+    if (status.needsCompatibleVoice) {
+      chrome.storage.local.set({ voiceFP16FailedRevision: MODEL_REVISION }).catch(() => {});
+    }
     for (const [requestId, request] of pendingRequests) {
       if (request.backend === browserBackend && !streamingSessions.has(requestId)) {
         sendBrowserProgress(request.tabId, requestId, status);
@@ -163,10 +182,14 @@ chrome.storage.local.get(['readerBuddyEnabled', 'engineLocation']).then(({ reade
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   if (changes.engineLocation) applyEngineLocation(changes.engineLocation.newValue);
-  if (!changes.readerBuddyEnabled) return;
-  extensionOn = changes.readerBuddyEnabled.newValue !== false;
-  if (extensionOn && engineLocation !== 'browser') serverBackend.restart();
-  else serverBackend.stop();
+  if (changes.readerBuddyEnabled) {
+    extensionOn = changes.readerBuddyEnabled.newValue !== false;
+    if (extensionOn && engineLocation !== 'browser') serverBackend.restart();
+    else serverBackend.stop();
+  }
+  if ((changes.engineLocation || changes.readerBuddyEnabled) && extensionOn && engineLocation !== 'server') {
+    prepareBuiltInVoice('voice settings changed');
+  }
 });
 
 // A stream message from a backend (the same shapes whichever backend sent it)
@@ -358,7 +381,9 @@ function cancelTabRequests(tabId, onlyRequestId) {
     if (!byBackend.get(b).includes(requestId)) byBackend.get(b).push(requestId);
   };
   for (const [requestId, req] of pendingRequests) {
-    if (req.tabId === tabId && (!onlyRequestId || onlyRequestId === requestId)) note(requestId, req.backend);
+    if (req.tabId !== tabId || (onlyRequestId && onlyRequestId !== requestId)) continue;
+    if (req.dispatched) note(requestId, req.backend);
+    else pendingRequests.delete(requestId);
   }
   for (const [requestId, session] of streamingSessions) {
     if (session.tabId === tabId && (!onlyRequestId || onlyRequestId === requestId)) note(requestId, session.backend);
@@ -386,58 +411,20 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return;
   } else if (request.action === 'readText') {
     if (!sender.tab) return;
-    const backend = activeBackend();
     const tabId = sender.tab.id;
     const requestId = request.requestId || `${tabId}_${Date.now()}`;
     cancelTabRequests(tabId);
-    if (backend === browserBackend) chrome.storage.local.remove('voiceRemoved').catch(() => {});
-    // Automatic and the server isn't connected: look for it, so the next read can use it
-    if (engineLocation === 'auto' && backend !== serverBackend) serverBackend.start();
-    if (!backend.isReady()) {
-      sendToTab(tabId, {
-        action: 'readFailed',
-        requestId,
-        message: backend === serverBackend
-          ? 'The Reader Buddy server isn\'t running. Start it with ./start_streaming.sh in the backend folder, then press play again.'
-          : 'This browser can\'t run the built-in voice (it needs WebGPU). You can use the Reader Buddy local server instead.'
-      }).catch(() => {});
-      
-      // Try to reconnect
-      backend.start();
-      return;
-    }
-    
-    pendingRequests.set(requestId, { tabId, backend });
-    if (backend === browserBackend) {
-      sendBrowserProgress(tabId, requestId, backend.engineStatus());
-    }
+    const read = { tabId, backend: activeBackend() };
+    pendingRequests.set(requestId, read);
 
-    // Check if client wants streaming (default to true for better performance)
-    const useStreaming = request.streaming !== false;
-    
-    const failed = (error) => {
-      console.error('Failed to send TTS request:', error);
-      handleErrorResponse({
-        requestId: requestId,
-        error: backend === serverBackend ? 'Failed to send request to server' : 'The built-in voice could not be started. Reload the extension and try again.'
-      });
+    const dispatch = () => {
+      if (pendingRequests.get(requestId) !== read) return;
+      startRead(request, requestId, read);
     };
-    try {
-      // The server backend sends (or throws) right away; the built-in voice
-      // answers with a promise, because it may have to open its engine first
-      const sent = backend.tts({
-        text: request.text,
-        voice: request.voice || 'af_bella',
-        speed: request.speed || 1.0,
-        lang: request.lang || undefined,
-        requestId: requestId,
-        streaming: useStreaming
-      });
-      if (sent && typeof sent.then === 'function') sent.catch(failed);
-      console.log(`TTS request sent to ${backend.id} (${useStreaming ? 'streaming' : 'non-streaming'}):`, requestId);
-    } catch (error) {
-      failed(error);
-    }
+    // Give install/reload preparation first access to the engine. Automatic
+    // mode may also discover a local server before the read is dispatched.
+    if (read.backend === browserBackend && preparationTask) preparationTask.then(dispatch);
+    else dispatch();
   } else if (request.action === 'getVoices') {
     // The backend's voice list (null if it can't say within a few seconds)
     activeBackend().getVoices().then(voices => sendResponse({ voices: voices || null }));
@@ -449,15 +436,17 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       sendResponse({ ...result, backend: backend.id, ready: backend.isReady(), engineLocation });
     });
     return true; // Keep message channel open for async response
+  } else if (request.action === 'getBuiltInVoiceStatus') {
+    builtInVoiceStatus().then(sendResponse, () => sendResponse({ state: 'idle' }));
+    return true;
   } else if (request.action === 'prepareEngine') {
-    chrome.storage.local.remove('voiceRemoved').catch(() => {});
-    // Options page: download / start the built-in voice now
-    browserBackend.prepare();
+    prepareVoiceFromSettings(request.mode).then(
+      () => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+    return true;
   } else if (request.action === 'unloadEngine') {
-    // Settings removed the voice's files: don't download them again by ourselves
-    chrome.storage.local.set({ voiceRemoved: true }).catch(() => {});
-    // Options page: stop the built-in voice so its downloaded files can be removed
-    browserBackend.unload().then(() => sendResponse({ ok: true }));
+    voiceRemoval ||= removeDownloadedVoice().finally(() => { voiceRemoval = null; });
+    voiceRemoval.then(
+      () => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
     return true;
   } else if (request.action === 'stopReading') {
     // Content script already stopped its audio; cancel server-side work.
@@ -468,58 +457,136 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
 });
 
-// Keep service worker alive
-chrome.alarms.create('keepAlive', { periodInMinutes: 0.5 });
-chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === 'keepAlive' && engineLocation !== 'browser') serverBackend.keepAlive();
-});
+function startRead(request, requestId, read) {
+  const backend = activeBackend();
+  read.backend = backend;
+  if (backend === browserBackend && voiceRemoval) {
+    handleErrorResponse({ requestId, error: 'The built-in voice is being removed. Try again when it finishes.' });
+    return;
+  }
+  if (engineLocation === 'auto' && backend !== serverBackend) serverBackend.start();
+  if (!backend.isReady()) {
+    const error = backend === serverBackend
+      ? "The Reader Buddy server isn't running. Start it with ./start_streaming.sh in the backend folder, then press play again."
+      : "This browser can't run the built-in voice (it needs WebGPU). You can use the Reader Buddy local server instead.";
+    handleErrorResponse({ requestId, error });
+    backend.start();
+    return;
+  }
+  if (backend === browserBackend) sendBrowserProgress(read.tabId, requestId, backend.engineStatus());
 
-// ---- Downloading the built-in voice before the first read ----
-// The download (about 330 MB) is the slow part of a first read, so it starts
-// as soon as the extension runs instead. Not when only the local server is used.
-
-// Where the engine's download code keeps the model; kept in step with
-// MODEL_ID and the dtype in js/engine/kokoro.js
-const VOICE_MODEL_CACHE = 'transformers-cache';
-const VOICE_MODEL_URL = 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped/resolve/main/onnx/model.onnx';
-
-const SERVER_CONNECT_GRACE_MS = 4000;
-
-async function voiceDownloaded() {
+  const failed = error => {
+    if (pendingRequests.get(requestId) !== read) return;
+    console.error('Failed to send TTS request:', error);
+    handleErrorResponse({ requestId, error: backend === serverBackend
+      ? 'Failed to send request to server'
+      : 'The built-in voice could not be started. Reload the extension and try again.' });
+  };
   try {
-    if (!(await caches.has(VOICE_MODEL_CACHE))) return false;
-    return !!(await (await caches.open(VOICE_MODEL_CACHE)).match(VOICE_MODEL_URL));
-  } catch { return false; }
-}
-
-// evenIfDownloaded: also load an already downloaded voice (after install or
-// update). Otherwise only download a voice that isn't on this computer yet, so
-// waking the service worker doesn't load the model when nobody is reading.
-async function prepareBuiltInVoice(reason, { evenIfDownloaded = false } = {}) {
-  try {
-    const settings = ['engineLocation', 'voiceRemoved'];
-    const { engineLocation: saved, voiceRemoved } = await chrome.storage.local.get(settings);
-    if (saved === 'server' || voiceRemoved) return;
-    // Automatic: give the local server a moment to connect; while it is the
-    // one reading, the built-in voice isn't needed
-    if (saved !== 'browser') {
-      await new Promise(r => setTimeout(r, SERVER_CONNECT_GRACE_MS));
-    }
-    if (!evenIfDownloaded && await voiceDownloaded()) return;
-    const current = await chrome.storage.local.get(settings);
-    if (current.engineLocation === 'server' || current.voiceRemoved) return;
-    if (current.engineLocation !== 'browser' && serverBackend.isReady()) return;
-    console.log(`Built-in voice: preparing it now (${reason})`);
-    browserBackend.prepare();
-  } catch (e) {
-    console.warn('Built-in voice: could not start preparing it:', e);
+    read.dispatched = true;
+    const sent = backend.tts({
+      text: request.text,
+      voice: request.voice || 'af_bella',
+      speed: request.speed || 1.0,
+      lang: request.lang || undefined,
+      requestId,
+      streaming: request.streaming !== false
+    });
+    if (sent && typeof sent.then === 'function') sent.catch(failed);
+  } catch (error) {
+    failed(error);
   }
 }
 
-// Every time the service worker starts (including after the extension is
-// reloaded): make sure the voice is downloaded, whether or not Chrome sent
-// onInstalled
-prepareBuiltInVoice('service worker started');
+async function prepareVoiceFromSettings(mode) {
+  await voiceRemoval;
+  if (mode === 'compatible') {
+    await chrome.storage.local.set({ voiceFP32ApprovedRevision: MODEL_REVISION });
+  } else if (mode === 'retry-fp16') {
+    await chrome.storage.local.remove(VOICE_POLICY_KEYS);
+  }
+  await chrome.storage.local.remove('voiceRemoved');
+  await browserBackend.prepare();
+}
+
+async function builtInVoiceStatus() {
+  const [cached, policy, databases] = await Promise.all([
+    ReaderBuddyModels.cachedModel(), modelPolicy(), indexedDB.databases().catch(() => [])
+  ]);
+  const status = browserBackend.engineStatus();
+  const needsCompatibleVoice = status.needsCompatibleVoice ||
+    (status.state === 'idle' && policy.fp16Failed && !policy.preferFP32 && cached?.dtype !== 'fp32');
+  return { ...status, needsCompatibleVoice, cachedModel: cached?.dtype, cachedBytes: cached?.bytes,
+    hasCheckpoints: databases.some(db => db.name === ReaderBuddyModels.checkpointDatabase) };
+}
+
+async function removeDownloadedVoice() {
+  await chrome.storage.local.set({ voiceRemoved: true });
+  await browserBackend.unload();
+  await Promise.all([
+    chrome.storage.local.remove(VOICE_POLICY_KEYS),
+    ...[ReaderBuddyModels.cacheName, ReaderBuddyModels.legacyCacheName, 'kokoro-voices'].map(name => caches.delete(name)),
+    new Promise((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(ReaderBuddyModels.checkpointDatabase);
+      request.onsuccess = resolve;
+      request.onerror = () => reject(request.error);
+    })
+  ]);
+}
+
+// Keep service worker alive
+chrome.alarms.create('keepAlive', { periodInMinutes: 0.5 });
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name !== 'keepAlive') return;
+  if (engineLocation !== 'browser') serverBackend.keepAlive();
+  if (automaticPreparationAttempted && !preparationRetried && browserBackend.engineStatus().retryable) {
+    prepareBuiltInVoice('retrying voice preparation', { retry: true });
+  }
+});
+
+// ---- Downloading the built-in voice before the first read ----
+const VOICE_PREPARATION_SETTINGS = ['engineLocation', 'voiceRemoved', 'readerBuddyEnabled'];
+let preparationTask = null;
+let warmCachedVoice = false;
+let automaticPreparationAttempted = false;
+let preparationRetried = false;
+
+function autoPreparationEnabled(settings) {
+  return !voiceRemoval && settings.readerBuddyEnabled !== false && settings.engineLocation !== 'server' && !settings.voiceRemoved;
+}
+
+async function canAutoPrepareVoice() {
+  const settings = await chrome.storage.local.get(VOICE_PREPARATION_SETTINGS);
+  return autoPreparationEnabled(settings) && (settings.engineLocation === 'browser' || !serverBackend.isReady());
+}
+
+function prepareBuiltInVoice(reason, { evenIfDownloaded = false, retry = false } = {}) {
+  warmCachedVoice ||= evenIfDownloaded;
+  if (preparationTask) return preparationTask;
+  // Install/update and worker startup can happen together. Only install/update
+  // warms an already downloaded model.
+  preparationTask = (async () => {
+    const settings = await chrome.storage.local.get(VOICE_PREPARATION_SETTINGS);
+    if (!autoPreparationEnabled(settings)) return;
+    if (settings.engineLocation !== 'browser' && await serverBackend.waitForStartup()) return;
+    const cached = await ReaderBuddyModels.cachedModel();
+    if (cached && (retry || !warmCachedVoice)) return;
+    if (!(await canAutoPrepareVoice())) return;
+    const state = browserBackend.engineStatus().state;
+    if (state !== 'idle' && state !== 'failed') return;
+    if (retry && state !== 'failed') return;
+    automaticPreparationAttempted = true;
+    if (retry) preparationRetried = true;
+    console.log(`Built-in voice: preparing it now (${reason})`);
+    await browserBackend.prepare(canAutoPrepareVoice);
+  })().catch(error => {
+    console.warn('Built-in voice: could not check automatic preparation:', error);
+  }).finally(() => {
+    preparationTask = null;
+    warmCachedVoice = false;
+  });
+  return preparationTask;
+}
 
 // Handle extension install/update
 chrome.runtime.onInstalled.addListener((details) => {
@@ -551,6 +618,11 @@ chrome.runtime.onInstalled.addListener((details) => {
     });
   });
 });
+
+chrome.runtime.onStartup?.addListener(() => prepareBuiltInVoice('Chrome started'));
+
+// Reloading an unpacked extension can start a worker without an install event.
+prepareBuiltInVoice('service worker started');
 
 // Handle keyboard shortcut commands
 chrome.commands.onCommand.addListener((command, tab) => {

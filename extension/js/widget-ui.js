@@ -9,24 +9,64 @@ function syncRangeStyle(input) {
   input.style.setProperty('--range-fill', `${pct}%`);
 }
 
+const WIDGET_MARGIN = 8;
+let widgetSizeObserver;
+
+function widgetViewport() {
+  const viewport = window.visualViewport;
+  const width = viewport?.width ?? document.documentElement.clientWidth;
+  const height = viewport?.height ?? document.documentElement.clientHeight;
+  const left = viewport?.offsetLeft ?? 0;
+  const top = viewport?.offsetTop ?? 0;
+  // Shrink the margin in extremely small windows to leave room for controls.
+  const insetX = Math.min(WIDGET_MARGIN, width / 8);
+  const insetY = Math.min(WIDGET_MARGIN, height / 8);
+  return { left: left + insetX, top: top + insetY,
+    right: left + width - insetX, bottom: top + height - insetY };
+}
+
+// Fixed positioning and selection rectangles both use viewport coordinates.
+function positionWidget(x, y, selection) {
+  const widget = floatingWidget;
+  const bounds = widgetViewport();
+  widget.style.maxWidth = `${bounds.right - bounds.left}px`;
+  widget.style.maxHeight = `${bounds.bottom - bounds.top}px`;
+  const width = widget.offsetWidth;
+  const height = widget.offsetHeight;
+  if (selection) {
+    const below = selection.bottom + 10;
+    const above = selection.top - 10 - height;
+    const roomBelow = bounds.bottom - below;
+    const roomAbove = selection.top - 10 - bounds.top;
+    x = selection.left;
+    y = roomBelow >= height || (roomAbove < height && roomBelow >= roomAbove) ? below : above;
+  }
+  x = Math.max(bounds.left, Math.min(x, bounds.right - width));
+  y = Math.max(bounds.top, Math.min(y, bounds.bottom - height));
+  widget.style.left = `${x}px`;
+  widget.style.top = `${y}px`;
+  return { x, y };
+}
+
+function keepWidgetInView() {
+  if (!floatingWidget) return;
+  positionWidget(parseFloat(floatingWidget.style.left), parseFloat(floatingWidget.style.top));
+}
+
+window.addEventListener('resize', keepWidgetInView);
+window.visualViewport?.addEventListener('resize', keepWidgetInView);
+window.visualViewport?.addEventListener('scroll', keepWidgetInView);
+
 // Create the floating TTS control widget near the text selection
-function createFloatingWidget(x, y) {
+function createFloatingWidget(selection) {
   removeFloatingWidget();
 
   floatingWidget = document.createElement('div');
+  isMinimized = false;
   floatingWidget.className = 'reader-buddy-widget';
   floatingWidget.setAttribute('role', 'application');
   floatingWidget.setAttribute('aria-label', 'Text to Speech Controls');
   floatingWidget.setAttribute('data-theme', getTheme());
-
-  // Position: use saved position if available, otherwise near the selection
-  if (userPreferences.position) {
-    floatingWidget.style.left = `${userPreferences.position.x}px`;
-    floatingWidget.style.top = `${userPreferences.position.y}px`;
-  } else {
-    floatingWidget.style.left = `${x - window.scrollX}px`;
-    floatingWidget.style.top = `${y - window.scrollY}px`;
-  }
 
   const icons = window.lucideIcons || {
     createIconElement: () => '<svg width="24" height="24"></svg>'
@@ -215,8 +255,20 @@ function createFloatingWidget(x, y) {
   // Sync initial fill positions so sliders render correctly on open
   floatingWidget.querySelectorAll('input[type="range"]').forEach(syncRangeStyle);
 
-  document.body.appendChild(floatingWidget);
-  requestAnimationFrame(() => floatingWidget.classList.add('widget-visible'));
+  const widget = floatingWidget;
+  document.documentElement.appendChild(widget);
+  const saved = userPreferences.position;
+  if (Number.isFinite(saved?.x) && Number.isFinite(saved?.y)) {
+    positionWidget(saved.x, saved.y);
+  } else {
+    const bounds = widgetViewport();
+    positionWidget((bounds.left + bounds.right) / 2, bounds.top + 52, selection);
+  }
+  widgetSizeObserver = new ResizeObserver(keepWidgetInView);
+  widgetSizeObserver.observe(widget);
+  requestAnimationFrame(() => {
+    if (floatingWidget === widget) widget.classList.add('widget-visible');
+  });
 }
 
 // Attach all event listeners to the widget's controls
@@ -422,12 +474,14 @@ function setupWidgetEventListeners() {
 function removeFloatingWidget(userInitiated = false) {
   if (!floatingWidget) return;
   if (userInitiated) userDismissedText = selectedTextCache;
-  floatingWidget.classList.remove('widget-visible');
+  const widget = floatingWidget;
+  if (isDragging) stopDragging();
+  widgetSizeObserver?.disconnect();
+  widgetSizeObserver = null;
+  widget.classList.remove('widget-visible');
   setTimeout(() => {
-    if (floatingWidget) {
-      floatingWidget.remove();
-      floatingWidget = null;
-    }
+    widget.remove();
+    if (floatingWidget === widget) floatingWidget = null;
   }, 300);
   selectedTextCache = null;
   stopAudio();
@@ -455,7 +509,7 @@ function toggleMinimize() {
     header.style.display = 'none';
     floatingWidget.classList.add('minimized');
   } else {
-    content.style.display = 'block';
+    content.style.display = 'flex';
     minimized.style.display = 'none';
     header.style.display = 'flex';
     floatingWidget.classList.remove('minimized');

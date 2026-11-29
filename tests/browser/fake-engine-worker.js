@@ -17,18 +17,29 @@ const cancelled = new Set();
 let status = { state: 'idle', loaded: 0, total: 0, error: null };
 const setStatus = (change) => { status = { ...status, ...change }; self.postMessage({ type: 'engine_status', ...status }); };
 let queue = Promise.resolve();
+let loading;
+
+function prepare() {
+  loading ??= (async () => {
+    setStatus({ state: 'downloading', loaded: 50, total: 100 });
+    await new Promise(resolve => setTimeout(resolve, 500));
+    setStatus({ state: 'ready', loaded: 100, total: 100 });
+  })();
+  return loading;
+}
 
 self.onmessage = (event) => {
   const msg = event.data || {};
   if (msg.type === 'cancel') for (const id of msg.requestIds || []) cancelled.add(id);
   if (msg.type === 'get_status') self.postMessage({ type: 'engine_status', ...status });
+  if (msg.type === 'prepare') prepare();
   if (msg.type === 'tts') {
     const run = async () => {
-      if (status.state !== 'ready') {
-        setStatus({ state: 'downloading', loaded: 50, total: 100 });
-        await new Promise(r => setTimeout(r, 300));
-        setStatus({ state: 'ready', loaded: 100, total: 100 });
+      if (!loading || msg.modelPolicy?.voiceRemoved) {
+        self.postMessage({ type: 'error', requestId: msg.requestId, error: 'Open Voice engine settings and choose Download now.' });
+        return;
       }
+      await loading;
       await streamRead(msg, engine, (m) => self.postMessage(m), () => cancelled.has(msg.requestId));
     };
     queue = queue.then(run, run);

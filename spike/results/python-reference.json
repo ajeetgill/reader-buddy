@@ -1,0 +1,688 @@
+[
+ {
+  "text": "Ready.",
+  "audioSeconds": 1.35,
+  "words": [
+   {
+    "text": "Ready",
+    "start": 0.4,
+    "end": 1.025
+   }
+  ]
+ },
+ {
+  "text": "The quick brown fox jumps over the lazy dog.",
+  "audioSeconds": 3.575,
+  "words": [
+   {
+    "text": "The",
+    "start": 0.35,
+    "end": 0.425
+   },
+   {
+    "text": "quick",
+    "start": 0.425,
+    "end": 0.675
+   },
+   {
+    "text": "brown",
+    "start": 0.675,
+    "end": 1.038
+   },
+   {
+    "text": "fox",
+    "start": 1.038,
+    "end": 1.6
+   },
+   {
+    "text": "jumps",
+    "start": 1.6,
+    "end": 1.938
+   },
+   {
+    "text": "over",
+    "start": 1.938,
+    "end": 2.112
+   },
+   {
+    "text": "the",
+    "start": 2.112,
+    "end": 2.2
+   },
+   {
+    "text": "lazy",
+    "start": 2.2,
+    "end": 2.575
+   },
+   {
+    "text": "dog",
+    "start": 2.575,
+    "end": 3.3
+   }
+  ]
+ },
+ {
+  "text": "Reader Buddy reads web pages aloud with natural sounding voices.",
+  "audioSeconds": 5.05,
+  "words": [
+   {
+    "text": "Reader",
+    "start": 0.425,
+    "end": 0.75
+   },
+   {
+    "text": "Buddy",
+    "start": 0.75,
+    "end": 1.4
+   },
+   {
+    "text": "reads",
+    "start": 1.4,
+    "end": 1.788
+   },
+   {
+    "text": "web",
+    "start": 1.788,
+    "end": 2.025
+   },
+   {
+    "text": "pages",
+    "start": 2.025,
+    "end": 2.475
+   },
+   {
+    "text": "aloud",
+    "start": 2.475,
+    "end": 2.888
+   },
+   {
+    "text": "with",
+    "start": 2.888,
+    "end": 3.062
+   },
+   {
+    "text": "natural",
+    "start": 3.062,
+    "end": 3.513
+   },
+   {
+    "text": "sounding",
+    "start": 3.513,
+    "end": 3.925
+   },
+   {
+    "text": "voices",
+    "start": 3.925,
+    "end": 4.775
+   }
+  ]
+ },
+ {
+  "text": "She sells sea shells by the sea shore, and the shells she sells are surely sea shells.",
+  "audioSeconds": 5.675,
+  "words": [
+   {
+    "text": "She",
+    "start": 0.4,
+    "end": 0.525
+   },
+   {
+    "text": "sells",
+    "start": 0.525,
+    "end": 0.838
+   },
+   {
+    "text": "sea",
+    "start": 0.838,
+    "end": 1.062
+   },
+   {
+    "text": "shells",
+    "start": 1.062,
+    "end": 1.45
+   },
+   {
+    "text": "by",
+    "start": 1.45,
+    "end": 1.587
+   },
+   {
+    "text": "the",
+    "start": 1.587,
+    "end": 1.712
+   },
+   {
+    "text": "sea",
+    "start": 1.712,
+    "end": 1.938
+   },
+   {
+    "text": "shore",
+    "start": 1.938,
+    "end": 2.575
+   },
+   {
+    "text": "and",
+    "start": 2.675,
+    "end": 2.788
+   },
+   {
+    "text": "the",
+    "start": 2.788,
+    "end": 2.888
+   },
+   {
+    "text": "shells",
+    "start": 2.888,
+    "end": 3.2
+   },
+   {
+    "text": "she",
+    "start": 3.2,
+    "end": 3.362
+   },
+   {
+    "text": "sells",
+    "start": 3.362,
+    "end": 3.775
+   },
+   {
+    "text": "are",
+    "start": 3.775,
+    "end": 3.925
+   },
+   {
+    "text": "surely",
+    "start": 3.925,
+    "end": 4.338
+   },
+   {
+    "text": "sea",
+    "start": 4.338,
+    "end": 4.612
+   },
+   {
+    "text": "shells",
+    "start": 4.612,
+    "end": 5.4
+   }
+  ]
+ },
+ {
+  "text": "In 1998, the company earned $4.5 million, which was 20 percent more than the year before.",
+  "audioSeconds": 7.95,
+  "words": [
+   {
+    "text": "In",
+    "start": 0.4,
+    "end": 0.5
+   },
+   {
+    "text": "1998",
+    "start": 0.5,
+    "end": 1.725
+   },
+   {
+    "text": "the",
+    "start": 1.825,
+    "end": 1.925
+   },
+   {
+    "text": "company",
+    "start": 1.925,
+    "end": 2.4
+   },
+   {
+    "text": "earned",
+    "start": 2.4,
+    "end": 2.725
+   },
+   {
+    "text": "4.5",
+    "start": 2.725,
+    "end": 3.7
+   },
+   {
+    "text": "million",
+    "start": 3.7,
+    "end": 4.875
+   },
+   {
+    "text": "which",
+    "start": 4.975,
+    "end": 5.162
+   },
+   {
+    "text": "was",
+    "start": 5.162,
+    "end": 5.338
+   },
+   {
+    "text": "20",
+    "start": 5.338,
+    "end": 5.675
+   },
+   {
+    "text": "percent",
+    "start": 5.675,
+    "end": 6.15
+   },
+   {
+    "text": "more",
+    "start": 6.15,
+    "end": 6.4
+   },
+   {
+    "text": "than",
+    "start": 6.4,
+    "end": 6.513
+   },
+   {
+    "text": "the",
+    "start": 6.513,
+    "end": 6.6
+   },
+   {
+    "text": "year",
+    "start": 6.6,
+    "end": 6.825
+   },
+   {
+    "text": "before",
+    "start": 6.825,
+    "end": 7.675
+   }
+  ]
+ },
+ {
+  "text": "Dr. Smith said the results were, in a word, extraordinary.",
+  "audioSeconds": 4.45,
+  "words": [
+   {
+    "text": "Dr.",
+    "start": 0.375,
+    "end": 0.75
+   },
+   {
+    "text": "Smith",
+    "start": 0.75,
+    "end": 1.087
+   },
+   {
+    "text": "said",
+    "start": 1.087,
+    "end": 1.238
+   },
+   {
+    "text": "the",
+    "start": 1.238,
+    "end": 1.325
+   },
+   {
+    "text": "results",
+    "start": 1.325,
+    "end": 1.8
+   },
+   {
+    "text": "were",
+    "start": 1.8,
+    "end": 2.25
+   },
+   {
+    "text": "in",
+    "start": 2.375,
+    "end": 2.462
+   },
+   {
+    "text": "a",
+    "start": 2.462,
+    "end": 2.55
+   },
+   {
+    "text": "word",
+    "start": 2.55,
+    "end": 2.9
+   },
+   {
+    "text": "extraordinary",
+    "start": 2.95,
+    "end": 4.175
+   }
+  ]
+ },
+ {
+  "text": "It was the best of times, it was the worst of times, it was the age of wisdom, it was the age of foolishness.",
+  "audioSeconds": 7.2,
+  "words": [
+   {
+    "text": "It",
+    "start": 0.35,
+    "end": 0.463
+   },
+   {
+    "text": "was",
+    "start": 0.463,
+    "end": 0.625
+   },
+   {
+    "text": "the",
+    "start": 0.625,
+    "end": 0.725
+   },
+   {
+    "text": "best",
+    "start": 0.725,
+    "end": 0.988
+   },
+   {
+    "text": "of",
+    "start": 0.988,
+    "end": 1.087
+   },
+   {
+    "text": "times",
+    "start": 1.087,
+    "end": 1.85
+   },
+   {
+    "text": "it",
+    "start": 1.95,
+    "end": 2.038
+   },
+   {
+    "text": "was",
+    "start": 2.038,
+    "end": 2.2
+   },
+   {
+    "text": "the",
+    "start": 2.2,
+    "end": 2.337
+   },
+   {
+    "text": "worst",
+    "start": 2.337,
+    "end": 2.663
+   },
+   {
+    "text": "of",
+    "start": 2.663,
+    "end": 2.75
+   },
+   {
+    "text": "times",
+    "start": 2.75,
+    "end": 3.5
+   },
+   {
+    "text": "it",
+    "start": 3.6,
+    "end": 3.688
+   },
+   {
+    "text": "was",
+    "start": 3.688,
+    "end": 3.812
+   },
+   {
+    "text": "the",
+    "start": 3.812,
+    "end": 3.962
+   },
+   {
+    "text": "age",
+    "start": 3.962,
+    "end": 4.263
+   },
+   {
+    "text": "of",
+    "start": 4.263,
+    "end": 4.388
+   },
+   {
+    "text": "wisdom",
+    "start": 4.388,
+    "end": 5.0
+   },
+   {
+    "text": "it",
+    "start": 5.075,
+    "end": 5.162
+   },
+   {
+    "text": "was",
+    "start": 5.162,
+    "end": 5.287
+   },
+   {
+    "text": "the",
+    "start": 5.287,
+    "end": 5.438
+   },
+   {
+    "text": "age",
+    "start": 5.438,
+    "end": 5.763
+   },
+   {
+    "text": "of",
+    "start": 5.763,
+    "end": 5.888
+   },
+   {
+    "text": "foolishness",
+    "start": 5.888,
+    "end": 6.925
+   }
+  ]
+ },
+ {
+  "text": "What do you think about that?",
+  "audioSeconds": 2.05,
+  "words": [
+   {
+    "text": "What",
+    "start": 0.375,
+    "end": 0.487
+   },
+   {
+    "text": "do",
+    "start": 0.487,
+    "end": 0.588
+   },
+   {
+    "text": "you",
+    "start": 0.588,
+    "end": 0.688
+   },
+   {
+    "text": "think",
+    "start": 0.688,
+    "end": 0.863
+   },
+   {
+    "text": "about",
+    "start": 0.863,
+    "end": 1.15
+   },
+   {
+    "text": "that",
+    "start": 1.15,
+    "end": 1.75
+   }
+  ]
+ },
+ {
+  "text": "The model predicts a duration for every phoneme, and those durations decide how long each word lasts.",
+  "audioSeconds": 7.0,
+  "words": [
+   {
+    "text": "The",
+    "start": 0.35,
+    "end": 0.425
+   },
+   {
+    "text": "model",
+    "start": 0.425,
+    "end": 0.8
+   },
+   {
+    "text": "predicts",
+    "start": 0.8,
+    "end": 1.137
+   },
+   {
+    "text": "a",
+    "start": 1.137,
+    "end": 1.2
+   },
+   {
+    "text": "duration",
+    "start": 1.2,
+    "end": 1.775
+   },
+   {
+    "text": "for",
+    "start": 1.775,
+    "end": 1.925
+   },
+   {
+    "text": "every",
+    "start": 1.925,
+    "end": 2.237
+   },
+   {
+    "text": "phoneme",
+    "start": 2.237,
+    "end": 3.1
+   },
+   {
+    "text": "and",
+    "start": 3.2,
+    "end": 3.312
+   },
+   {
+    "text": "those",
+    "start": 3.312,
+    "end": 3.55
+   },
+   {
+    "text": "durations",
+    "start": 3.55,
+    "end": 4.225
+   },
+   {
+    "text": "decide",
+    "start": 4.225,
+    "end": 4.7
+   },
+   {
+    "text": "how",
+    "start": 4.7,
+    "end": 4.938
+   },
+   {
+    "text": "long",
+    "start": 4.938,
+    "end": 5.338
+   },
+   {
+    "text": "each",
+    "start": 5.338,
+    "end": 5.575
+   },
+   {
+    "text": "word",
+    "start": 5.575,
+    "end": 5.85
+   },
+   {
+    "text": "lasts",
+    "start": 5.85,
+    "end": 6.725
+   }
+  ]
+ },
+ {
+  "text": "Nothing you read is sent anywhere; everything runs on your own computer.",
+  "audioSeconds": 5.05,
+  "words": [
+   {
+    "text": "Nothing",
+    "start": 0.425,
+    "end": 0.8
+   },
+   {
+    "text": "you",
+    "start": 0.8,
+    "end": 0.963
+   },
+   {
+    "text": "read",
+    "start": 0.963,
+    "end": 1.25
+   },
+   {
+    "text": "is",
+    "start": 1.25,
+    "end": 1.375
+   },
+   {
+    "text": "sent",
+    "start": 1.375,
+    "end": 1.625
+   },
+   {
+    "text": "anywhere",
+    "start": 1.625,
+    "end": 2.375
+   },
+   {
+    "text": "everything",
+    "start": 2.513,
+    "end": 3.013
+   },
+   {
+    "text": "runs",
+    "start": 3.013,
+    "end": 3.362
+   },
+   {
+    "text": "on",
+    "start": 3.362,
+    "end": 3.462
+   },
+   {
+    "text": "your",
+    "start": 3.462,
+    "end": 3.6
+   },
+   {
+    "text": "own",
+    "start": 3.6,
+    "end": 3.85
+   },
+   {
+    "text": "computer",
+    "start": 3.85,
+    "end": 4.75
+   }
+  ]
+ },
+ {
+  "text": "Hello world.",
+  "audioSeconds": 1.65,
+  "words": [
+   {
+    "text": "Hello",
+    "start": 0.375,
+    "end": 0.65
+   },
+   {
+    "text": "world",
+    "start": 0.65,
+    "end": 1.35
+   }
+  ]
+ }
+]

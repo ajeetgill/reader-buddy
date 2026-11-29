@@ -6,10 +6,13 @@ const EXT = require('path').join(__dirname, '../../extension/js/') + '';
 const ok = c => c ? 'OK  ' : 'FAIL';
 const tick = (ms = 5) => new Promise(r => setTimeout(r, ms));
 
-function boot({ engineLocation, serverUp, stored = {}, engineDelay = 0, startupGrace = 4000 }) {
+function boot({
+  engineLocation, serverUp, stored = {}, engineDelay = 0, healthDelay = 0, probeTimeout = 2000,
+  cached = false, openFailures = 0, unconnectedDocuments = 0, portTimeout = 15000
+}) {
   const w = { tabs: [], sockets: [], enginePosts: [], documents: 0, closed: 0, serverUp, stored: { ...stored } };
   const ev = (set) => ({ addListener: set });
-  let onMessage, onStorage, onConnect, onRemoved;
+  let onMessage, onStorage, onConnect, onRemoved, onInstalled, onAlarm;
   // the offscreen document: connects a port as soon as it is created
   const openEngine = () => {
     const port = { name: 'reader-buddy-engine', postMessage: (m) => w.enginePosts.push(m),
@@ -18,26 +21,56 @@ function boot({ engineLocation, serverUp, stored = {}, engineDelay = 0, startupG
     onConnect(port);
   };
   const chrome = {
-    runtime: { getURL: p => 'chrome-extension://abc/' + p, onMessage: ev(f => onMessage = f), onInstalled: ev(() => {}), onConnect: ev(f => onConnect = f),
+    runtime: { getURL: p => 'chrome-extension://abc/' + p, onMessage: ev(f => onMessage = f), onInstalled: ev(f => onInstalled = f), onConnect: ev(f => onConnect = f),
       sendMessage: () => Promise.resolve(), lastError: null,
       getContexts: () => Promise.resolve(w.documents ? [{}] : []) },
-    offscreen: { createDocument: () => { w.documents++; setTimeout(openEngine, engineDelay); return Promise.resolve(); }, closeDocument: () => { w.documents = 0; w.closed++; return Promise.resolve(); } },
+    offscreen: {
+      async createDocument() {
+        if (openFailures > 0) {
+          openFailures--;
+          throw new Error('Offscreen document busy');
+        }
+        w.documents++;
+        if (unconnectedDocuments > 0) {
+          unconnectedDocuments--;
+          return;
+        }
+        setTimeout(openEngine, engineDelay);
+      },
+      closeDocument: () => { w.documents = 0; w.closed++; return Promise.resolve(); }
+    },
     tabs: { sendMessage: (id, m) => { w.tabs.push([id, m]); return Promise.resolve(); }, query: (q, cb) => cb([{ id: 1, url: 'https://news.example/a' }]),
       create: () => Promise.resolve({ id: 99 }), get: (id) => Promise.resolve({ id, index: 0, windowId: 1 }),
       onUpdated: ev(() => {}), onRemoved: ev(f => onRemoved = f) },
     storage: { session: { get: () => Promise.resolve({}), set: () => Promise.resolve() },
       local: { get: () => Promise.resolve({ ...(engineLocation ? { engineLocation } : {}), ...w.stored }),
         set: (o) => { Object.assign(w.stored, o); return Promise.resolve(); },
-        remove: (k) => { delete w.stored[k]; return Promise.resolve(); } }, onChanged: ev(f => onStorage = f) },
+        remove: (keys) => {
+          for (const key of [].concat(keys)) delete w.stored[key];
+          return Promise.resolve();
+        } }, onChanged: ev(f => onStorage = f) },
     commands: { onCommand: ev(() => {}) },
     contextMenus: { onClicked: ev(() => {}), create() {}, removeAll(cb) { cb && cb(); } },
-    alarms: { create() {}, onAlarm: ev(() => {}) }
+    alarms: { create() {}, onAlarm: ev(f => onAlarm = f) }
   };
   class WS { constructor() { w.sockets.push(this); this.readyState = 1; this.sent = []; setTimeout(() => this.onopen && this.onopen(), 0); }
     send(m) { this.sent.push(JSON.parse(m)); } close() {} }
   WS.OPEN = 1; WS.CONNECTING = 0;
-  const ctx = { chrome, WebSocket: WS, console: { log() {}, error() {}, warn() {} }, setTimeout: (fn, ms) => setTimeout(fn, ms === 4000 ? startupGrace : ms), clearTimeout, setInterval, clearInterval,
-    fetch: () => { w.healthChecks = (w.healthChecks || 0) + 1; return w.serverUp ? Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'ok' }) }) : Promise.reject(new Error('refused')); },
+  const timerOverrides = new Map([[2000, probeTimeout], [15000, portTimeout]]);
+  const ctx = { chrome, WebSocket: WS, console: { log() {}, error() {}, warn() {} },
+    setTimeout: (fn, ms) => setTimeout(fn, timerOverrides.get(ms) ?? ms),
+    clearTimeout, setInterval, clearInterval,
+    fetch: async () => {
+      w.healthChecks = (w.healthChecks || 0) + 1;
+      if (healthDelay) await tick(healthDelay);
+      if (!w.serverUp) throw new Error('refused');
+      return { ok: true, json: async () => ({ status: 'ok' }) };
+    },
+    caches: { match: async () => cached ? {} : undefined, delete: async () => true },
+    indexedDB: {
+      databases: async () => [],
+      deleteDatabase: () => { const request = {}; setTimeout(() => request.onsuccess(), 0); return request; }
+    },
     AbortController, self: {} };
   vm.createContext(ctx);
   ctx.importScripts = (...files) => files.forEach(f => vm.runInContext(fs.readFileSync(EXT + f, 'utf8'), ctx, { filename: f }));
@@ -45,12 +78,16 @@ function boot({ engineLocation, serverUp, stored = {}, engineDelay = 0, startupG
   let nextRead = 0;
   w.read = (tabId, text = 'Hello.') => onMessage({ action: 'readText', requestId: `read-${++nextRead}`, text, voice: 'af_bella', speed: 1 }, { tab: { id: tabId }, url: 'https://news.example/a' }, () => {});
   w.stop = (tabId) => onMessage({ action: 'stopReading' }, { tab: { id: tabId }, url: 'https://news.example/a' }, () => {});
-  w.ask = (action) => new Promise(res => { if (onMessage({ action }, { tab: { id: 1 } }, res) !== true) res(undefined); });
+  w.ask = (action, options) => new Promise(res => {
+    if (onMessage({ action, ...options }, { tab: { id: 1 } }, res) !== true) res(undefined);
+  });
   w.set = (value) => {
     w.stored.engineLocation = value;
     onStorage({ engineLocation: { newValue: value } }, 'local');
   };
   w.closeTab = (id) => onRemoved(id);
+  w.install = () => onInstalled({ reason: 'install' });
+  w.alarm = () => onAlarm({ name: 'keepAlive' });
   w.socket = () => w.sockets.at(-1);
   w.serverTts = () => w.sockets.flatMap(s => s.sent).filter(m => m.type === 'tts');
   w.engineTts = () => w.enginePosts.filter(m => m.type === 'tts');
@@ -88,7 +125,7 @@ function boot({ engineLocation, serverUp, stored = {}, engineDelay = 0, startupG
   console.log(ok(e.length === 1 && e[0].text === 'First.' && e[0].voice === 'af_bella' && e[0].requestId && w.serverTts().length === 0 && w.errors().length === 0),
     'Automatic, no server: the built-in voice reads, with no error message');
   st = await w.ask('checkBackend');
-  console.log(ok(st.backend === 'browser' && st.status === 'ok' && st.engine.state === 'idle'), 'status says the built-in voice is in use');
+  console.log(ok(st.backend === 'browser' && st.status === 'ok' && st.engine.state === 'checking'), 'status says the built-in voice is starting');
   v = await w.ask('getVoices');
   console.log(ok(v.voices.length === 11 && v.voices[0].id === 'af_bella' && v.voices.every(x => x.engine === 'kokoro')), 'the built-in voice offers the same 11 Kokoro voices');
   w.engineSays({ type: 'engine_status', state: 'downloading', loaded: 50, total: 200 });
@@ -141,9 +178,6 @@ function boot({ engineLocation, serverUp, stored = {}, engineDelay = 0, startupG
   w.read(1); await tick(30);
   const r = await w.ask('unloadEngine');
   console.log(ok(r && r.ok && w.closed === 1 && w.documents === 0), 'the options page can close the engine (to remove the downloaded voice)');
-  w.read(1); await tick(30);
-  console.log(ok(w.documents === 1), 'and the next read opens it again');
-
   // --- Downloading the voice before the first read
   w = boot({ serverUp: false }); await tick(20);
   await w.ask('unloadEngine');
@@ -154,13 +188,15 @@ function boot({ engineLocation, serverUp, stored = {}, engineDelay = 0, startupG
   w = boot({ engineLocation: 'browser', serverUp: false, stored: { voiceRemoved: true } }); await tick(30);
   console.log(ok(w.documents === 0 && !w.enginePosts.length), 'after Remove downloaded voice, it isn\'t downloaded again by itself');
   w.read(1); await tick(30);
-  console.log(ok(w.engineTts().length === 1 && !('voiceRemoved' in w.stored)), 'pressing play downloads it again, and later starts may download it too');
+  console.log(ok(w.engineTts()[0]?.modelPolicy.voiceRemoved && w.stored.voiceRemoved &&
+    !w.enginePosts.some(m => m.type === 'prepare')), 'Play leaves the removal preference in place and only sends a playback request');
   w = boot({ engineLocation: 'browser', serverUp: false, stored: { voiceRemoved: true } }); await tick(20);
   await w.ask('prepareEngine');
-  console.log(ok(!('voiceRemoved' in w.stored)), '"Download now" in Settings does the same');
+  console.log(ok(!('voiceRemoved' in w.stored) && w.enginePosts.some(m => m.type === 'prepare')),
+    '"Download now" in Settings clears the removal preference and starts setup');
   w = boot({ engineLocation: 'server', serverUp: false }); await tick(30);
   console.log(ok(w.documents === 0 && !w.enginePosts.length), '"Local server": the built-in voice is never downloaded');
-  w = boot({ engineLocation: 'browser', serverUp: false, stored: { voiceRemoved: true }, engineDelay: 40 });
+  w = boot({ engineLocation: 'browser', serverUp: false, engineDelay: 40 });
   await tick(5);
   w.read(1, 'Stopped before connect.'); await tick(5);
   w.stop(1);
@@ -170,9 +206,58 @@ function boot({ engineLocation, serverUp, stored = {}, engineDelay = 0, startupG
   w.read(3, 'Replacement.'); await tick(60);
   console.log(ok(w.engineTts().map(m => m.text).join() === 'Replacement.' &&
     !w.enginePosts.some(m => m.type === 'cancel')), 'only the surviving request is sent after the engine connects');
+  console.log(ok(w.enginePosts.map(m => m.type).join() === 'prepare,tts'),
+    'an early Play waits for automatic preparation to be dispatched first');
 
-  w = boot({ serverUp: false, startupGrace: 40 });
+  w = boot({ serverUp: false, healthDelay: 40 });
   await tick(5); w.set('server'); await tick(60);
   console.log(ok(w.documents === 0), 'choosing Local server during automatic startup prevents the browser download');
+
+  w = boot({ serverUp: false });
+  w.install(); await tick(30);
+  console.log(ok(w.enginePosts.map(m => m.type).join() === 'prepare' && w.documents === 1),
+    'fresh Automatic install and worker startup dispatch one preparation before Play');
+
+  w = boot({ engineLocation: 'browser', cached: true }); await tick(20);
+  console.log(ok(w.documents === 0), 'an ordinary worker start leaves a cached model unloaded');
+  w.install(); await tick(20);
+  console.log(ok(w.enginePosts.map(m => m.type).join() === 'prepare'), 'install warms a cached model');
+
+  w = boot({ engineLocation: 'browser', stored: { readerBuddyEnabled: false } });
+  w.install(); await tick(20);
+  console.log(ok(w.documents === 0), 'a disabled extension does not download the built-in voice');
+
+  w = boot({ engineLocation: 'browser', openFailures: 1 }); await tick(20);
+  st = await w.ask('checkBackend');
+  console.log(ok(st.engine.state === 'failed' && st.engine.error === 'Offscreen document busy'),
+    'an offscreen startup failure is reported through voice status');
+  w.alarm(); w.alarm(); await tick(20);
+  console.log(ok(w.enginePosts.map(m => m.type).join() === 'prepare'), 'the alarm retries a failed automatic start once');
+  w.engineSays({ type: 'engine_status', state: 'failed', error: 'Download interrupted' });
+  w.alarm(); await tick(20);
+  console.log(ok(w.enginePosts.length === 1), 'a second failure does not keep retrying automatically');
+
+  w = boot({ engineLocation: 'browser', unconnectedDocuments: 1, portTimeout: 10 });
+  await tick(30);
+  st = await w.ask('checkBackend');
+  w.alarm(); await tick(30);
+  console.log(ok(st.engine.state === 'failed' && w.closed === 1 && w.documents === 1
+    && w.enginePosts.map(m => m.type).join() === 'prepare'),
+    'retry replaces an offscreen document that never connected');
+
+  w = boot({ serverUp: false, healthDelay: 100, probeTimeout: 20 });
+  await tick(40);
+  console.log(ok(w.healthChecks === 1 && w.enginePosts.filter(m => m.type === 'prepare').length === 1),
+    'a slow local probe is shared and falls back at the startup deadline');
+
+  w = boot({ engineLocation: 'browser' }); await tick(20);
+  w.engineSays({ type: 'engine_status', state: 'failed', needsCompatibleVoice: true });
+  w.alarm(); await tick(20);
+  st = await w.ask('getBuiltInVoiceStatus');
+  console.log(ok(st.needsCompatibleVoice && w.enginePosts.length === 1 && w.stored.voiceFP16FailedRevision),
+    'FP16 initialization failure is remembered and never automatically approves FP32');
+  await w.ask('prepareEngine', { mode: 'compatible' });
+  console.log(ok(w.enginePosts.at(-1).modelPolicy.preferFP32), 'the compatible-voice action explicitly approves FP32');
+
   process.exit(0);
 })();

@@ -10,7 +10,7 @@
 
 Select some text on a page and press play in the widget that appears. You can also right-click the selection → **Read with Reader Buddy**, or press **Alt+Shift+R**.
 
-The built-in voice (about 330 MB) starts downloading as soon as the extension is installed. If you press play before it has finished, the player shows the progress. After that a read starts in a second or two.
+The built-in model starts downloading automatically when Chrome installs or reloads the extension and the model is needed. It uses about 163 MB on FP16-capable devices or 326 MB for the compatible model. If you press Play during setup, playback waits and the player shows progress. Interrupted downloads resume in the same Chrome profile.
 
 ## Things to try
 

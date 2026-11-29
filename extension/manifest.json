@@ -36,6 +36,7 @@
         "js/read-timeline.js",
         "js/article-finder.js",
         "js/audio-playback.js",
+        "js/engine/model-catalog.js",
         "js/preferences.js",
         "js/content.js"
       ],

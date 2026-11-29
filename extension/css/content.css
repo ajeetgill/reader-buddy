@@ -38,6 +38,9 @@
 /* Base widget styles */
 .reader-buddy-widget {
   position: fixed;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
   background: #ffffff;
   border-radius: 16px;
   box-shadow: 0 4px 24px rgba(0, 0, 0, 0.10), 0 1px 4px rgba(0, 0, 0, 0.06), 0 0 0 1px rgba(0, 0, 0, 0.07);
@@ -48,8 +51,7 @@
   line-height: 1.5;
   color: #111318;
   opacity: 0;
-  transform: translateY(12px) scale(0.97);
-  transition: opacity 0.25s ease, transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 0.25s ease;
   user-select: none;
   border: 1px solid rgba(0, 0, 0, 0.08);
   overflow: hidden;
@@ -57,7 +59,6 @@
 
 .reader-buddy-widget.widget-visible {
   opacity: 1;
-  transform: translateY(0) scale(1);
 }
 
 
@@ -87,6 +88,7 @@
 /* Widget header */
 .widget-header {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   padding: 10px 14px;
   background: transparent;
@@ -212,6 +214,13 @@
   padding: 0;
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.widget-content > * {
+  flex-shrink: 0;
 }
 
 /* Audio controls */

@@ -10,9 +10,10 @@
 //        { type: 'get_status' }
 //   out: stream_start / audio_chunk / stream_end / stream_cancelled / error
 //        { type: 'engine_status', state, loaded, total, error }
-//          state: 'idle' | 'downloading' | 'starting' | 'ready' | 'unsupported' | 'failed'
+//          state: 'idle' | 'checking' | 'downloading' | 'starting' | 'ready' | 'unsupported' | 'failed'
 
-import { KokoroEngine, UnsupportedError, SAMPLE_RATE, effectiveSpeed } from './kokoro.js';
+import { KokoroEngine, UnsupportedError, CompatibleVoiceError, VoiceSetupRequiredError,
+  SAMPLE_RATE, effectiveSpeed } from './kokoro.js';
 import { streamRead } from './stream.js';
 
 const kokoro = new KokoroEngine();
@@ -26,6 +27,7 @@ const engine = {
 };
 
 let status = { state: 'idle', loaded: 0, total: 0, error: null };
+let loading = null;
 const cancelled = new Set();
 let queue = Promise.resolve();   // one read at a time, in the order they arrive
 
@@ -34,26 +36,36 @@ function setStatus(change) {
   self.postMessage({ type: 'engine_status', ...status });
 }
 
-async function ensureLoaded() {
-  if (kokoro.loaded) return;
-  if (status.state === 'unsupported') throw new UnsupportedError(status.error);
-  let lastReport = 0;
-  if (status.state !== 'downloading' && status.state !== 'starting') setStatus({ state: 'starting', error: null });
-  try {
-    // After the first time the files come from the browser's cache: the load
-    // still reports progress, but that is "starting", not "downloading"
-    const downloading = !(await kokoro.isDownloaded());
-    await kokoro.load(({ loaded, total }) => {
-      if (!downloading) return;
-      const now = Date.now();
-      if (now - lastReport < 250 && loaded < total) return;
-      lastReport = now;
-      setStatus({ state: loaded < total ? 'downloading' : 'starting', loaded, total });
+function ensureLoaded(policy = {}, allowDownload = false) {
+  if (loading) {
+    if (!allowDownload) return loading;
+    return loading.catch(error => {
+      if (!(error instanceof VoiceSetupRequiredError)) throw error;
+      return ensureLoaded(policy, true);
     });
+  }
+  if (status.state === 'unsupported') return Promise.reject(new UnsupportedError(status.error));
+  if (status.state === 'ready') return Promise.resolve();
+  loading = loadVoice(policy, allowDownload).finally(() => { loading = null; });
+  return loading;
+}
+
+async function loadVoice(policy, allowDownload) {
+  const previous = status;
+  setStatus({ state: 'checking', model: null, loaded: 0, total: 0, etaSeconds: null,
+    saved: undefined, error: null, retryable: false, needsCompatibleVoice: false });
+  try {
+    await kokoro.load(policy, setStatus, allowDownload);
     setStatus({ state: 'ready', error: null });
   } catch (e) {
+    if (e instanceof VoiceSetupRequiredError) {
+      status = previous;
+      setStatus(status);
+      throw e;
+    }
     const message = e && e.message || String(e);
-    setStatus({ state: e instanceof UnsupportedError ? 'unsupported' : 'failed', error: message });
+    setStatus({ state: e instanceof UnsupportedError ? 'unsupported' : 'failed', error: message,
+      needsCompatibleVoice: e instanceof CompatibleVoiceError, retryable: e.retryable === true });
     throw e;
   }
 }
@@ -66,11 +78,12 @@ function read(request) {
       return;
     }
     try {
-      await ensureLoaded();
+      if (request.modelPolicy?.voiceRemoved) throw new VoiceSetupRequiredError();
+      await ensureLoaded(request.modelPolicy);
     } catch (e) {
       const error = e instanceof UnsupportedError
         ? 'This browser can\'t run the built-in voice (it needs WebGPU). You can use the Reader Buddy local server instead.'
-        : `The built-in voice couldn't start: ${e && e.message || e}`;
+        : e instanceof VoiceSetupRequiredError ? e.message : `The built-in voice couldn't start: ${e && e.message || e}`;
       self.postMessage({ type: 'error', requestId: id, error, reason: e instanceof UnsupportedError ? 'unsupported' : 'failed' });
       return;
     }
@@ -90,7 +103,7 @@ self.onmessage = (event) => {
       for (const id of msg.requestIds || []) cancelled.add(id);
       break;
     case 'prepare':
-      ensureLoaded().catch(() => {});
+      ensureLoaded(msg.modelPolicy, true).catch(() => {});
       break;
     case 'get_status':
       self.postMessage({ type: 'engine_status', ...status });

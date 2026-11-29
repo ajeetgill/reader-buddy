@@ -119,10 +119,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   const hintEl     = document.getElementById('engine-hint');
   const statusEl   = document.getElementById('engine-status');
   const downloadEl = document.getElementById('engine-download');
+  const retryFP16El = document.getElementById('engine-retry-fp16');
   const removeEl   = document.getElementById('engine-remove');
   const HINTS = {
     auto: 'Uses the Reader Buddy local server when it is running, and the built-in voice otherwise.',
-    browser: 'Always uses the built-in voice. Nothing to install; the voice (about 330 MB) is downloaded once.',
+    browser: 'Always uses the built-in voice. Downloads about 163 MB on compatible devices or 326 MB otherwise.',
     server: 'Always uses the Reader Buddy local server, which you install and start yourself. See the README.'
   };
   const { engineLocation } = await chrome.storage.local.get(['engineLocation']);
@@ -135,53 +136,56 @@ document.addEventListener('DOMContentLoaded', async () => {
     refreshEngine();
   });
 
-  // The built-in voice's files live in this extension's own cache storage
-  const ENGINE_CACHES = ['transformers-cache', 'kokoro-voices'];
-  async function downloadedMB() {
-    try {
-      const names = (await caches.keys()).filter(n => ENGINE_CACHES.includes(n));
-      if (!names.length) return 0;
-      const { usage } = await navigator.storage.estimate();
-      return Math.round((usage || 0) / 1e6);
-    } catch { return 0; }
-  }
-
   let engineTimer = null;
+  let changing = false;
+  let errorMessage = '';
   async function refreshEngine() {
     let engine = { state: 'idle' };
     try {
-      const r = await chrome.runtime.sendMessage({ action: 'checkBackend' });
-      if (r && r.engine) engine = r.engine;
+      engine = await chrome.runtime.sendMessage({ action: 'getBuiltInVoiceStatus' }) || engine;
     } catch {}
-    const mb = await downloadedMB();
-    const have = mb > 50;
-    const size = have ? ` (${mb} MB on this computer)` : '';
+    const size = engine.cachedBytes ? ` (${Math.round(engine.cachedBytes / 1e6)} MB on this computer)` : '';
     const text = {
-      downloading: `Built-in voice: downloading ${engine.total ? Math.floor(100 * engine.loaded / engine.total) + '%' : ''}`,
-      starting: 'Built-in voice: starting…',
-      ready: `Built-in voice: ready${size}`,
-      unsupported: 'Built-in voice: this browser can\'t run it (it needs WebGPU)',
-      failed: `Built-in voice: couldn't start (${engine.error || 'unknown error'})`
-    }[engine.state] || (have ? `Built-in voice: downloaded${size}` : 'Built-in voice: not downloaded yet (about 330 MB)');
-    statusEl.textContent = text;
-    const busy = engine.state === 'downloading' || engine.state === 'starting';
-    downloadEl.style.display = !have && !busy && engine.state !== 'unsupported' ? '' : 'none';
-    removeEl.style.display = have && !busy ? '' : 'none';
+      ready: engine.saved === false ? 'Voice ready for this session. Chrome could not save the download.' : `Voice ready${size}`,
+      unsupported: 'The built-in voice needs WebGPU.',
+      failed: engine.error || 'The built-in voice could not start.'
+    }[engine.state] || (engine.cachedBytes ? `Voice downloaded${size}` : 'Built-in voice setup required.');
+    statusEl.textContent = errorMessage || (engine.needsCompatibleVoice
+      ? 'FP16 could not start. Choose the compatible voice or retry FP16.'
+      : ReaderBuddyModels.progressText(engine) || text);
+    const busy = changing || ['checking', 'downloading', 'starting'].includes(engine.state);
+    downloadEl.textContent = engine.needsCompatibleVoice ? 'Use compatible voice (326 MB)'
+      : engine.state === 'failed' ? 'Try again' : 'Download now';
+    downloadEl.style.display = !busy && engine.state !== 'unsupported' &&
+      ((!engine.cachedBytes && engine.state === 'idle') || engine.state === 'failed' || engine.needsCompatibleVoice) ? '' : 'none';
+    retryFP16El.hidden = busy || !engine.needsCompatibleVoice;
+    removeEl.style.display = engine.cachedBytes || engine.hasCheckpoints || busy || engine.needsCompatibleVoice ? '' : 'none';
+    removeEl.disabled = changing;
+    downloadEl.onclick = () => changeVoice({ action: 'prepareEngine', mode: engine.needsCompatibleVoice ? 'compatible' : undefined });
     clearTimeout(engineTimer);
     engineTimer = setTimeout(refreshEngine, busy ? 700 : 5000);
   }
-  downloadEl.addEventListener('click', async () => {
-    downloadEl.style.display = 'none';
-    statusEl.textContent = 'Built-in voice: starting…';
-    try { await chrome.runtime.sendMessage({ action: 'prepareEngine' }); } catch {}
-    setTimeout(refreshEngine, 500);
-  });
-  removeEl.addEventListener('click', async () => {
-    removeEl.disabled = true;
-    try { await chrome.runtime.sendMessage({ action: 'unloadEngine' }); } catch {}
-    try { await Promise.all(ENGINE_CACHES.map(n => caches.delete(n))); } catch {}
-    removeEl.disabled = false;
-    refreshEngine();
-  });
+
+  async function changeVoice(message) {
+    if (changing) return;
+    changing = true;
+    errorMessage = '';
+    statusEl.textContent = message.action === 'unloadEngine' ? 'Removing downloaded voice…' : 'Checking voice download…';
+    for (const button of [downloadEl, retryFP16El, removeEl]) button.disabled = true;
+    try {
+      if (!(await chrome.runtime.sendMessage(message))?.ok) throw new Error('Voice change failed');
+    } catch {
+      errorMessage = message.action === 'unloadEngine'
+        ? 'Could not remove all voice files. Try again.'
+        : 'Could not start voice setup. Try again.';
+    } finally {
+      changing = false;
+      for (const button of [downloadEl, retryFP16El, removeEl]) button.disabled = false;
+      refreshEngine();
+    }
+  }
+
+  retryFP16El.addEventListener('click', () => changeVoice({ action: 'prepareEngine', mode: 'retry-fp16' }));
+  removeEl.addEventListener('click', () => changeVoice({ action: 'unloadEngine' }));
   refreshEngine();
 });

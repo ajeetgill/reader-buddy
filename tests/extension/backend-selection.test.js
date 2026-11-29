@@ -8,7 +8,7 @@ const tick = (ms = 5) => new Promise(r => setTimeout(r, ms));
 
 function boot({
   engineLocation, serverUp, stored = {}, engineDelay = 0, healthDelay = 0, probeTimeout = 2000,
-  cached = false, openFailures = 0, unconnectedDocuments = 0, portTimeout = 15000, ttsVoices = null
+  cached = false, openFailures = 0, unconnectedDocuments = 0, portTimeout = 15000
 }) {
   const w = { tabs: [], sockets: [], enginePosts: [], documents: 0, closed: 0, serverUp, stored: { ...stored }, cacheDeletes: [] };
   const ev = (set) => ({ addListener: set });
@@ -53,16 +53,6 @@ function boot({
     contextMenus: { onClicked: ev(() => {}), create() {}, removeAll(cb) { cb && cb(); } },
     alarms: { create() {}, onAlarm: ev(f => onAlarm = f) }
   };
-  // This computer's voices (chrome.tts); absent unless the test gives some
-  if (ttsVoices) {
-    w.spoken = []; w.ttsCalls = [];
-    chrome.tts = {
-      getVoices: (cb) => cb(ttsVoices),
-      speak: (text, options, cb) => { w.spoken.push({ text, options }); cb && cb(); },
-      stop: () => w.ttsCalls.push('stop'), pause: () => w.ttsCalls.push('pause'), resume: () => w.ttsCalls.push('resume')
-    };
-    w.ttsSays = (type, extra = {}) => w.spoken.at(-1).options.onEvent({ type, ...extra });
-  }
   class WS { constructor() { w.sockets.push(this); this.readyState = 1; this.sent = []; setTimeout(() => this.onopen && this.onopen(), 0); }
     send(m) { this.sent.push(JSON.parse(m)); } close() {} }
   WS.OPEN = 1; WS.CONNECTING = 0;
@@ -271,61 +261,6 @@ function boot({
   w = boot({ engineLocation: 'browser', cached: true }); await tick(20);
   st = await w.ask('getBuiltInVoiceStatus');
   console.log(ok(st.cachedBytes === 325532171), 'a downloaded fp32 model is reported with its size');
-
-  // --- This computer's voice while the built-in voice downloads (D-004)
-  const LOCAL = { voiceName: 'Samantha', lang: 'en-US', remote: false, eventTypes: ['start', 'word', 'end'] };
-  const NETWORK = { voiceName: 'Google US English', lang: 'en-US', remote: true, eventTypes: ['start', 'word', 'end'] };
-  const sys = (w, tab = 1) => w.tabs.filter(([id, m]) => id === tab && m.action === 'systemSpeech').map(([, m]) => m);
-
-  w = boot({ engineLocation: 'browser', ttsVoices: [NETWORK, LOCAL] }); await tick(20);
-  w.read(1, 'Hello there.'); await tick(30);
-  console.log(ok(w.spoken.length === 1 && w.spoken[0].options.voiceName === 'Samantha' && w.engineTts().length === 0),
-    'voice not downloaded yet: this computer\'s (local) voice reads at once, never the network voice');
-  console.log(ok(w.enginePosts.some(m => m.type === 'prepare')), 'the built-in voice keeps downloading meanwhile (I5)');
-  console.log(ok(sys(w)[0]?.event === 'chosen' && sys(w)[0].text === 'Hello there.' && sys(w)[0].voiceName === 'Samantha'),
-    'the tab is told which voice reads, and the text it speaks');
-  w.ttsSays('start'); w.ttsSays('word', { charIndex: 6 }); await tick(5);
-  console.log(ok(sys(w).map(m => m.event).join() === 'chosen,start,word' && sys(w)[2].charIndex === 6),
-    'the voice\'s start and word events reach the tab');
-  w.engineSays({ type: 'engine_status', state: 'downloading', loaded: 50, total: 100 }); await tick(5);
-  const natural = w.tabs.filter(([, m]) => m.action === 'naturalVoiceStatus').map(([, m]) => m);
-  console.log(ok(natural.at(-1)?.state === 'downloading' && natural.at(-1).loaded === 50),
-    'the tab sees the natural voice\'s download progress');
-  await w.ask('systemSpeechControl', { command: 'pause', requestId: sys(w)[0].requestId });
-  await w.ask('systemSpeechControl', { command: 'resume', requestId: sys(w)[0].requestId });
-  w.stop(1); await tick(5);
-  console.log(ok(w.ttsCalls.join() === 'pause,resume,stop'), 'pause, resume and stop control this computer\'s voice');
-
-  w = boot({ engineLocation: 'browser', ttsVoices: [LOCAL] }); await tick(20);
-  w.read(1, 'First tab.'); await tick(30);
-  w.read(2, 'Second tab.'); await tick(30);
-  console.log(ok(sys(w, 1).some(m => m.event === 'interrupted') && w.spoken.length === 2),
-    'a read in another tab takes over the voice, and the first tab is told');
-  w.ttsSays('end'); await tick(5);
-  w.read(2, 'Again.'); await tick(30);
-  console.log(ok(w.spoken.length === 3), 'after the end of a read the next one starts normally');
-
-  w = boot({ engineLocation: 'browser', ttsVoices: [NETWORK] }); await tick(20);
-  w.read(1); await tick(30);
-  console.log(ok(!w.spoken.length && w.engineTts().length === 1), 'only network voices: wait for the built-in voice instead (I4)');
-  w = boot({ engineLocation: 'browser', ttsVoices: [LOCAL], stored: { systemVoiceFallback: false } }); await tick(20);
-  w.read(1); await tick(30);
-  console.log(ok(!w.spoken.length && w.engineTts().length === 1), 'turned off in Settings: wait for the built-in voice');
-  w = boot({ engineLocation: 'browser', ttsVoices: [LOCAL], cached: true }); await tick(20);
-  w.read(1); await tick(30);
-  console.log(ok(!w.spoken.length && w.engineTts().length === 1), 'already downloaded: the built-in voice reads (it only has to start)');
-  w = boot({ serverUp: true, ttsVoices: [LOCAL] }); await tick(20);
-  w.read(1); await tick(30);
-  console.log(ok(!w.spoken.length && w.serverTts().length === 1), 'the local server reads when it runs; this computer\'s voice isn\'t needed');
-
-  // Choosing the voice: local voices only, the page's language, best quality
-  const pick = (voices, lang) => { const c = {}; vm.createContext(c); vm.runInContext(fs.readFileSync(EXT + 'backends/system-backend.js', 'utf8'), c); return c.pickSystemVoice(voices, lang); };
-  const ext = { voiceName: 'Some Extension Voice', lang: 'en-US', extensionId: 'abc', eventTypes: ['word'] };
-  const fr = { voiceName: 'Thomas', lang: 'fr-FR', remote: false, eventTypes: ['word'] };
-  const premium = { voiceName: 'Ava (Premium)', lang: 'en-US', remote: false, eventTypes: ['start', 'word', 'end'] };
-  console.log(ok(pick([NETWORK, ext], 'en') === null), 'network voices and voices from other extensions are never used');
-  console.log(ok(pick([LOCAL, fr], 'fr-CA') === fr && pick([fr], undefined) === null), 'the voice matches the page language (English if it doesn\'t say)');
-  console.log(ok(pick([LOCAL, premium], 'en-GB') === premium), 'a Premium/Enhanced voice is preferred');
 
   process.exit(0);
 })();

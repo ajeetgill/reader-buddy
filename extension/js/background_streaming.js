@@ -4,8 +4,7 @@
 // Voice backends: each turns a read request into stream_start / audio_chunk /
 // stream_end messages. See js/backends/.
 if (typeof importScripts === 'function') {
-  importScripts('engine/model-catalog.js', 'backends/server-backend.js', 'backends/browser-backend.js',
-    'backends/system-backend.js');
+  importScripts('engine/model-catalog.js', 'backends/server-backend.js', 'backends/browser-backend.js');
 }
 
 let voiceRemoval = null;
@@ -136,13 +135,6 @@ const browserBackend = createBrowserBackend({
     if (status.state === 'ready' && status.timings) {
       chrome.storage.local.set({ voiceSetupTimings: status.timings }).catch(() => {});
     }
-    // Tabs reading with this computer's voice show how the download is going,
-    // and offer to switch when it's ready (D-004)
-    for (const [requestId, request] of pendingRequests) {
-      if (request.backend === systemBackend) {
-        sendToTab(request.tabId, { action: 'naturalVoiceStatus', requestId, ...naturalVoiceProgress(status) }).catch(() => {});
-      }
-    }
     for (const [requestId, request] of pendingRequests) {
       if (request.backend === browserBackend && !streamingSessions.has(requestId)) {
         sendBrowserProgress(request.tabId, requestId, status);
@@ -157,33 +149,6 @@ const browserBackend = createBrowserBackend({
     }
   }
 });
-
-// This computer's own voice, read with while the built-in voice downloads (D-004)
-const systemBackend = createSystemBackend({ onEvent: handleBackendEvent });
-
-function naturalVoiceProgress(status = browserBackend.engineStatus()) {
-  const { state, loaded, total, etaSeconds, retryInSeconds, error } = status;
-  return { state, loaded, total, etaSeconds, retryInSeconds, error };
-}
-
-// The computer's voice to read with while the built-in voice downloads, or
-// null to wait for the built-in voice
-async function systemFallbackVoice(request) {
-  const { systemVoiceFallback } = await chrome.storage.local.get('systemVoiceFallback');
-  if (systemVoiceFallback === false) return null;   // Settings: wait for the natural voice
-  // Already downloaded, so it's only starting (a second or two): wait for it
-  if (await ReaderBuddyModels.isDownloaded().catch(() => true)) return null;
-  return systemBackend.voiceFor(request.lang).catch(() => null);
-}
-
-// Relay this computer's voice's progress to the tab reading with it
-function handleSystemSpeech(data) {
-  const read = pendingRequests.get(data.requestId);
-  if (!read || read.backend !== systemBackend) return;
-  sendToTab(read.tabId, { action: 'systemSpeech', requestId: data.requestId, event: data.event,
-    charIndex: data.charIndex, error: data.error }).catch(() => {});
-  if (SYSTEM_SPEECH_DONE.includes(data.event)) pendingRequests.delete(data.requestId);
-}
 
 function sendBrowserProgress(tabId, requestId, status) {
   sendToTab(tabId, { action: 'engineStatus', requestId, ...status }).catch(() => {});
@@ -240,10 +205,6 @@ function handleBackendEvent(data) {
 
     case 'error':
       handleErrorResponse(data);
-      break;
-
-    case 'system_speech':
-      handleSystemSpeech(data);
       break;
 
     case 'stream_cancelled':
@@ -479,10 +440,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     voiceRemoval.then(
       () => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
     return true;
-  } else if (request.action === 'systemSpeechControl') {
-    // Pause or resume this computer's voice (see system-speech.js)
-    if (request.command === 'pause') systemBackend.pause(request.requestId);
-    else if (request.command === 'resume') systemBackend.resume(request.requestId);
   } else if (request.action === 'stopReading') {
     // Content script already stopped its audio; cancel server-side work.
     // (No stopAudio echo back to the tab — that would loop.)
@@ -494,34 +451,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
 function startRead(request, requestId, read) {
   const backend = activeBackend();
-  // The built-in voice isn't downloaded yet: read with this computer's voice
-  // meanwhile, if there is one (D-004)
-  if (backend === browserBackend && !voiceRemoval && browserBackend.isReady() &&
-      browserBackend.engineStatus().state !== 'ready' && systemBackend.isReady()) {
-    systemFallbackVoice(request).then(voice => {
-      if (pendingRequests.get(requestId) !== read) return;   // stopped or replaced meanwhile
-      if (voice) startSystemRead(request, requestId, read, voice);
-      else startBackendRead(request, requestId, read, activeBackend());
-    });
-    return;
-  }
-  startBackendRead(request, requestId, read, backend);
-}
-
-function startSystemRead(request, requestId, read, voice) {
-  read.backend = systemBackend;
-  read.dispatched = true;
-  // The built-in voice downloads meanwhile: Play is consent to that (AGENTS.md I5)
-  chrome.storage.local.remove('voiceRemoved').catch(() => {});
-  browserBackend.prepare();
-  if (engineLocation === 'auto') serverBackend.start();
-  sendToTab(read.tabId, { action: 'systemSpeech', requestId, event: 'chosen', text: request.text,
-    voiceName: voice.voiceName, natural: naturalVoiceProgress() }).catch(() => {});
-  systemBackend.speak({ requestId, text: request.text, speed: request.speed, voice });
-  console.log(`Reading with this computer's voice (${voice.voiceName}) while the built-in voice downloads:`, requestId);
-}
-
-function startBackendRead(request, requestId, read, backend) {
   read.backend = backend;
   if (backend === browserBackend && voiceRemoval) {
     handleErrorResponse({ requestId, error: 'The built-in voice is being removed. Try again when it finishes.' });

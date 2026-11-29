@@ -19,7 +19,7 @@
 - [x] **A. Replay-cache error fixed.**
   - `CachedAudioData.from()` rebuilds entries read back from IndexedDB. The bug dates from July 2025: every replay after a reload failed and the audio was generated again.
   - `tests/extension/audio-cache.test.js` fails on the old code and passes on the new.
-- [ ] **B. Revert the system-voice fallback** (`git revert 787c3dd`). D-004 becomes superseded.
+- [x] **B. System-voice fallback reverted** (`git revert 787c3dd`). The `tts` permission is gone. D-004 is superseded by D-009, which comes with step C.
 - [ ] **C. Bundle the voice:**
   - the voice files live in `extension/models/kokoro/` (gitignored)
   - `tools/fetch-model.mjs` fetches them
@@ -68,27 +68,8 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
   - 0.6× real time (fp32 is 6.1×), and it fails 11 of 11 quality checks.
   - fp32 stays.
   - The only remaining way to a smaller download is self-hosting a converted model, which needs the user's decision.
-- [x] **6. System-voice fallback while downloading** (D-004)
-  - Files: `backends/system-backend.js`, `system-speech.js`, `WordSync.speakingAt`, the note bar with its Switch button, and a Settings toggle (on by default).
-  - The `tts` permission is added. The privacy policy, store-listing justification, README and QUICKSTART are updated.
-  - Tests:
-    - `backend-selection.test.js`: 15 new checks
-    - `system-speech.test.js`: 13 checks
-    - browser test with a stubbed `chrome.tts`: local voice chosen, words light up, Switch moves to the built-in voice
-  - **Needs the user:** listen with a real macOS voice. Headless tests can't hear it. To try it: Settings → Remove downloaded voice, reload a page, press play.
-  - Limits, on purpose: skip and seek are disabled while this voice reads (there's no audio to move around in), and these reads aren't put in the replay cache.
-- [ ] **7. Verify Codex's other changes, then merge.** **IN PROGRESS. Next action: the user listens and approves, then merge `fix/voice-quality-and-download` into `main`.**
-  - Done:
-    - Codex's widget positioning passes its 5 browser checks.
-    - His notices, backend and resumable-download changes pass.
-    - `npm run test:release`: 32 files, 333 checks, 0 skipped.
-  - Waiting on the user, in Chrome with the extension reloaded:
-    1. A paragraph sounds clean.
-    2. Settings shows "Voice ready (326 MB on this computer)" and a "Last setup" line.
-    3. The system voice reads during a fresh download, and Switch works.
-    4. Wi-Fi off and on in the middle of a download: it resumes by itself.
-    5. The widget looks right on two or three real sites.
-  - Then merge (the user's call), and push if they want.
+- [x] **6. System-voice fallback while downloading.** Built, then **removed at the user's request** in the second round: it sounds worse than the natural voice and differs by platform. D-004 is superseded by D-009.
+- [x] **7. Verification:** `npm run test:release` passed (32 files, 333 checks) before the second round. The merge now waits for the second round.
 
 ## Known issues
 
@@ -120,10 +101,6 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 - The replay cache lives in each website's origin, so "Clear cache" only clears the current site.
 
 ## Roadmap (after the current goal)
-
-- **Next candidates from this work:**
-  - Use this computer's voice as a permanent fallback when the browser has no WebGPU (now a small change in `startRead`).
-  - If 326 MB is still too slow for users, host a converted model with fp16-stored weights and fp32 arithmetic (about 163 MB). That needs the user's decision on hosting (D-008).
 
 Moved from `NEXT_STEPS.md`, which was gitignored.
 

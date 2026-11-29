@@ -42,11 +42,6 @@ content scripts (every page and reader.html)          service worker            
   3. The backend sends back `stream_start` → `audio_chunk`… (base64 PCM16 at 24 kHz, plus word timings in seconds) → `stream_end`, or `stream_cancelled` or `error`.
   4. These are relayed to the tab as `streamStart` / `audioChunk` / `streamEnd`.
 - **Both backends send identical messages** (`stream.js` is a port of `handle_tts_streaming` in `server_streaming.py`).
-- **This computer's voice while the built-in voice downloads** (D-004):
-  - `backends/system-backend.js` speaks with `chrome.tts`, using local voices only.
-  - `startRead()` picks it when the built-in voice isn't downloaded yet.
-  - Its events reach the tab as `systemSpeech` messages (`chosen`, `start`, `word`, `end`…). Download progress arrives as `naturalVoiceStatus`.
-  - In the page, `system-speech.js` drives the player and highlighting from those events, using `WordSync.speakingAt`. When the natural voice is ready it offers "Switch".
 - **Built-in voice status** (`engine_status`, relayed to the tab as `engineStatus`) goes through `idle` → `checking` → `downloading` → `starting` → `ready`, or ends in `unsupported` (no WebGPU) or `failed`.
 - **`reader.html` and `reader.js`** open PDFs (PDF.js plus `pdf-layout.js`), Word documents (mammoth) and text files, using the same content scripts.
 - **`backend/engines/`** holds the server's pluggable voice engines: Kokoro, plus optional Supertonic 3.

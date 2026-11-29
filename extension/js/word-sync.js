@@ -149,28 +149,6 @@ class WordSync {
     this.audioOffset += samples / sampleRate;
   }
 
-  // Live speech (this computer's voice, system-speech.js): the voice says it
-  // has reached `charIndex` in `text`. Highlight that word, lining it up with
-  // the page the same way addChunk does, so it works however the text was put
-  // together. Returns the page word index, or -1.
-  speakingAt(text, charIndex) {
-    if (!this.ready || typeof text !== 'string') return -1;
-    const tokenRe = /\S+/g;
-    tokenRe.lastIndex = Math.max(0, charIndex | 0);
-    const m = tokenRe.exec(text);
-    const n = WordSync.normalize(m && m[0]);
-    if (!n) return this.currentWord;
-    const pos = this.norm.indexOf(n, this.cursor);
-    if (pos === -1 || pos - this.cursor > 200) return this.currentWord;
-    this.cursor = pos + n.length;
-    const wordIndex = this.charToWord[pos];
-    if (wordIndex !== this.currentWord) {
-      this.currentWord = wordIndex;
-      this.paint(wordIndex, true);
-    }
-    return wordIndex;
-  }
-
   start() {
     if (this.timer) return;
     const tick = () => {

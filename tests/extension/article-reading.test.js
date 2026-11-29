@@ -42,7 +42,7 @@ function savePreferences(){} function initializeSimpleTextSync(){ return false; 
 let streamingPlayer = { isPlaying:false, getCurrentTime(){return 0}, getAudioPosition(){return -1}, getDuration(){return 0},
   startStreaming(){}, addChunk(){}, endStreaming(){}, stop(){}, setVolume(){} };
 `;
-const code = prelude + ['word-sync.js', 'read-timeline.js', 'article-finder.js', 'audio-playback.js', 'system-speech.js'].map(f => fs.readFileSync(EXT + f, 'utf8')).join('\n') +
+const code = prelude + ['word-sync.js', 'read-timeline.js', 'article-finder.js', 'audio-playback.js'].map(f => fs.readFileSync(EXT + f, 'utf8')).join('\n') +
   `\nwordSync = new WordSync();
    window.T = { startArticleRead, playSelectedText, get tl(){return readTimeline},
      set prefs(p){ Object.assign(userPreferences, p) }, set sel(r){ lastSelectionRange = r }, set selected(t){ selectedTextCache = t } };`;

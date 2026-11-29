@@ -77,14 +77,9 @@ Template:
 
 ## D-004: The system-voice fallback uses only voices that run on the device
 <a id="d-004"></a>
-- **Date:** 2026-11-28 · **Status:** accepted; implemented 2026-11-28 (`backends/system-backend.js`, `system-speech.js`)
+- **Date:** 2026-11-28 · **Status:** accepted (to be implemented, see STATUS)
 - **Context:** While the natural voice downloads, Reader Buddy can read with the operating system's voices through `chrome.tts`. Some of the voices Chrome lists (the "Google …" voices) are network voices that send the text to Google.
-- **Decision:**
-  - Only voices with `remote !== true` and no `extensionId` are used. Voices from other extensions could send the text anywhere.
-  - The voice must match the page's language.
-  - If no such voice exists, there is no fallback, and the player shows download progress instead.
-  - The fallback is used only while the built-in voice isn't downloaded. Once it is downloaded and only starting, the read waits for it.
-  - The user can turn the fallback off in Settings.
+- **Decision:** Only voices with `remote !== true` are used. If no local voice exists, there is no fallback; the player shows download progress instead.
 - **Evidence:** Product promise in `docs/privacy.md`: nothing the user reads is sent anywhere.
 - **Revisit when:** never, as long as that promise stands.
 

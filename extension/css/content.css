@@ -223,38 +223,6 @@
   flex-shrink: 0;
 }
 
-/* Reading with this computer's voice while the natural voice downloads (system-speech.js) */
-.rb-voice-note {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 10px 14px 0;
-  padding: 7px 10px;
-  border-radius: 8px;
-  background: rgba(99, 102, 241, 0.08);
-  color: #3730a3;
-  font-size: 12px;
-  line-height: 1.4;
-}
-.rb-voice-note-text { flex: 1; }
-.rb-voice-note-switch {
-  flex-shrink: 0;
-  padding: 3px 10px;
-  border: 0;
-  border-radius: 6px;
-  background: #4f46e5;
-  color: #ffffff;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.rb-voice-note-switch:hover { background: #4338ca; }
-.rb-voice-note-switch:focus-visible { outline: 2px solid #a5b4fc; outline-offset: 2px; }
-.reader-buddy-widget[data-theme="dark"] .rb-voice-note {
-  background: rgba(129, 140, 248, 0.14);
-  color: #c7d2fe;
-}
-
 /* Audio controls */
 .audio-controls {
   display: flex;

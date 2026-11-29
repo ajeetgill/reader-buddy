@@ -121,14 +121,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   const downloadEl = document.getElementById('engine-download');
   const removeEl   = document.getElementById('engine-remove');
   const lastSetupEl = document.getElementById('engine-last-setup');
-  // Read with this computer's voice while the natural voice downloads (on unless turned off)
-  const fallbackEl = document.getElementById('system-voice-fallback');
-  const { systemVoiceFallback } = await chrome.storage.local.get('systemVoiceFallback');
-  fallbackEl.checked = systemVoiceFallback !== false;
-  fallbackEl.addEventListener('change', async () => {
-    await chrome.storage.local.set({ systemVoiceFallback: fallbackEl.checked });
-    showSaved();
-  });
   // Sizes come from the model catalog so they can't drift from the real file (D-002)
   const modelMB = Math.round(ReaderBuddyModels.model.bytes / 1e6);
   const HINTS = {

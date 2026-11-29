@@ -56,7 +56,7 @@ By default the extension uses the local server when it is running and the built-
 2. Turn on **Developer mode** (top right).
 3. Click **Load unpacked** and choose the `extension` folder.
 
-That's all the built-in voice needs. As soon as the extension is installed it downloads the voice (about 326 MB) from Hugging Face and keeps it in the browser; interrupted downloads resume where they stopped. If you press play before it finishes, Reader Buddy reads with your computer's own voice meanwhile (only voices that run on your computer), and the player offers to switch once the natural voice is ready. After that a read starts in a second or two. (With **Voice engine runs** set to the local server only, nothing is downloaded.) **Settings → Voice engine** shows what is downloaded and can remove it.
+That's all the built-in voice needs. As soon as the extension is installed it downloads the voice (about 326 MB) from Hugging Face and keeps it in the browser; interrupted downloads resume where they stopped. If you press play before it finishes, the player shows the progress. After that a read starts in a second or two. (With **Voice engine runs** set to the local server only, nothing is downloaded.) **Settings → Voice engine** shows what is downloaded and can remove it.
 
 After pulling changes, click the reload icon on the extension's card and refresh the pages you're reading on.
 

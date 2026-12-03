@@ -324,6 +324,7 @@ class AudioTransitioner {
     // WSOLA configuration parameters
     const analysisWindowMs = 20;  // 20ms analysis window
     const searchWindowMs = 10;    // 10ms search window for correlations
+    const overlapMs = 5;          // overlap for a well-aligned join (89cbce8 deleted this by mistake)
     
     const analysisWindowSamples = Math.floor((analysisWindowMs / 1000) * sampleRate);
     const searchWindowSamples = Math.floor((searchWindowMs / 1000) * sampleRate);
@@ -417,16 +418,13 @@ class AudioTransitioner {
         const originalCrossfade = this.crossfadeDurationMs;
         this.crossfadeDurationMs = wsolaData.recommendedOverlapMs;
         
-        // Schedule with crossfading
-        const sourceInfo = this.scheduleChunkWithCrossfade(
-          audioBuffer, 
-          adjustedStartTime, 
-          playbackRate, 
-          true
-        );
-        
-        // Restore original crossfade duration
-        this.crossfadeDurationMs = originalCrossfade;
+        // Schedule with crossfading, then restore the normal crossfade length
+        let sourceInfo;
+        try {
+          sourceInfo = this.scheduleChunkWithCrossfade(audioBuffer, adjustedStartTime, playbackRate, true);
+        } finally {
+          this.crossfadeDurationMs = originalCrossfade;
+        }
         
         // Add WSOLA data to source info
         sourceInfo.wsolaData = wsolaData;

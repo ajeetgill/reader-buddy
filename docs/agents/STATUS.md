@@ -2,7 +2,7 @@
 
 > **Update this file at the start and end of every work session** (see AGENTS.md). Keep it short and current. Move finished detail to git history and settled questions to DECISIONS.md.
 
-- **Last updated:** 2026-12-02 · Claude Code · branch `feat/eink-ui` (from `fix/space-key-hijack`; clothbound restyle of the player and popup done, waiting for the user's check)
+- **Last updated:** 2026-12-02 · Claude Code · branch `fix/wsola-overlap` (from `feat/eink-ui`; overlapMs crash fixed; the restyle continues on top)
 - **Current goal (second round, the user's feedback of 2026-11-28):**
   - Fix the replay-cache error.
   - Remove the system-voice fallback: the user doesn't want it.
@@ -14,7 +14,8 @@
   - `wip/codex-2026-11-26` holds Codex's uncommitted work exactly as it was found (for reference only).
   - `fix/voice-quality-and-download`: the second round.
   - `fix/space-key-hijack`: the space-key fix; it builds on the one above.
-  - `feat/eink-ui` is current; it builds on `fix/space-key-hijack`.
+  - `feat/eink-ui` builds on `fix/space-key-hijack`.
+  - `fix/wsola-overlap` is current; it builds on `feat/eink-ui`.
 
 ## E-ink restyle (2026-12-02, branch `feat/eink-ui`)
 
@@ -28,6 +29,20 @@ The user finds the UI tacky and asked for a warm, bookish, e-ink look. Plan: scr
   - `word-sync.js`: only the word box's inline colours changed.
   - Contrast: text 5.0:1 or more; control outlines 3.2:1 or more.
 - [ ] **Next action:** the user reloads the extension and checks the player and popup on a real page, in light and dark. Then: restyle the Settings page (`options.css`) and the reader page (`reader.css`) the same way, if they want it.
+
+## overlapMs crash (2026-12-02, branch `fix/wsola-overlap`, from `feat/eink-ui`)
+
+- [x] `audio-transitioner.js` used `overlapMs`, whose declaration `89cbce8` deleted. When two chunks lined up well (waveform correlation > 0.7) the read stopped with "Audio streaming error: overlapMs is not defined". The declaration (5 ms) is back, and the normal crossfade length is now restored in a `finally`.
+  - Test: `tests/extension/audio-transitioner.test.js`. It fails 7 of 9 checks on the old code; all pass with the fix.
+  - `screenshots.py` (fake engine) no longer shows the error. The real voice never reached that path in the checks below (its chunks start and end with silence, correlation 0), so real reads are unchanged.
+
+## "First letters of a sentence are skipped" (user report, 2026-12-02): not reproduced
+
+- The real voice was recorded end to end in the reader page. Each sentence's audio and what reached the speakers were compared (scratch harness, not committed).
+  - Every sentence arrived at full volume from its first sound (gain 1.00 over the first 100 ms, 5 of 5 sentences).
+  - Each sentence starts with about 0.4 s of silence: 0.2 s of exact zeros, then near-silence at about −86 dB. The model's word timings put the first word at 0.38–0.40 s, matching the audio.
+  - The player alone, fed real sentences arriving fast and slow, with and without crossfade, also cut nothing.
+- [ ] **Next action:** ask the user which output device they use (Bluetooth headphones can clip sound that follows silence), whether it happens on every sentence or only after pressing Play, and to listen to the recorded sentences.
 
 ## Space-key fix (2026-12-02, branch `fix/space-key-hijack`)
 
@@ -140,8 +155,6 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 ## Noticed, not done
 
 - `content.css` still carries old rules for classes no code uses any more (`rb-sentence*`, `rb-simple-sentence`, `rb-word-current`, `control-group`, `audio-controls`, `reader-buddy-floating-button`, `rb-progress-overlay` and more). Clearing them out would let the D-010 overrides fold into the rules.
-
-- **Bug:** `extension/js/audio-transitioner.js:380` uses `overlapMs`, but `89cbce8` deleted its declaration. When chunks line up well (correlation > 0.7) the read fails with "Audio streaming error: overlapMs is not defined". The fake engine triggers it in `screenshots.py`; real speech probably triggers it sometimes.
 
 - `tests/crossfade-test-*` and `tests/performance-validation.js` are old manual checks that `npm test` doesn't run. Decide whether to keep them.
 - The replay cache lives in each website's origin, so "Clear cache" only clears the current site.

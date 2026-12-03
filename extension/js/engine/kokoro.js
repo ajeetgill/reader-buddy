@@ -7,6 +7,7 @@ import './model-catalog.js';
 import { KokoroTTS, env, modelEnv, Tensor, phonemize as espeak } from '../../lib/tts/kokoro-engine.mjs';
 import { toPhonemes } from './phonemes.js';
 import { pageWords, sounds, spokenSounds, alignWords, voicedSpan, estimateWordTimings } from './timings.js';
+import { speedUpSegment } from './time-stretch.js';
 
 // The export of Kokoro-82M that also returns how long each phoneme lasts. Its
 // files ship inside the extension (model-catalog.js, D-009): nothing is
@@ -17,6 +18,9 @@ export const SAMPLE_RATE = 24000;
 export const MIN_SPEED = 0.5;
 export const MAX_SPEED = 4.0;
 export const DEFAULT_VOICE = 'af_bella';
+// Above this speed the model clips the first sounds of each sentence (D-012),
+// so it speaks at this speed and the audio is sped up the rest of the way.
+export const MODEL_SPEED_LIMIT = 1.0;
 
 // The same voices the local server offers, so saved choices work with both
 export const VOICES = [
@@ -243,9 +247,10 @@ export class KokoroEngine {
   async *synthesize(sentence, voice, speed) {
     const v = resolveVoice(voice);
     const s = effectiveSpeed(speed);
+    const modelSpeed = Math.min(s, MODEL_SPEED_LIMIT);
     for (const piece of await this._pieces(sentence, v[0])) {
       if (!/[\p{L}\p{N}]/u.test(piece)) continue;
-      yield await this._speak(piece, v, s);
+      yield speedUpSegment(await this._speak(piece, v, modelSpeed), s / modelSpeed, SAMPLE_RATE);
     }
   }
 }

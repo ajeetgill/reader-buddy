@@ -5,7 +5,8 @@
 // change (a model, dtype, voice data or post-processing change), so audio made
 // by the old one stops replaying (docs/agents/DECISIONS.md D-005).
 //   2: the fp32 voice replaced the noisy fp16 one (D-001)
-const AUDIO_CACHE_VERSION = 2;
+//   3: above 1x the voice speaks at 1x and the audio is sped up (D-012)
+const AUDIO_CACHE_VERSION = 3;
 
 class AudioCacheManager {
   constructor() {

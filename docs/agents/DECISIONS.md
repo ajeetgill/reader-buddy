@@ -204,3 +204,21 @@ Template:
     - Fallbacks: Didot, Bodoni 72, Georgia.
   - On web pages it loads from `chrome-extension://__MSG_@@extension_id__/…`, so `manifest.json` lists **only that file** in `web_accessible_resources`. This was the user's choice. Cost: a page could probe for that one URL and learn the extension is installed. It gains no access to anything.
 - **Revisit when:** the store review objects to the web-accessible font, or the user wants the wordmark in another face.
+
+## D-012: Above 1x, the voice speaks at 1x and the audio is sped up
+<a id="d-012"></a>
+- **Date:** 2026-12-03 · **Status:** accepted; the user is choosing between A (limit 1.0) and B (limit 1.25) by ear
+- **Context:** The user heard the first sounds of every sentence cut off at their speed, 1.75x (voice af_sarah). They confirmed by ear that the voice's own audio is clipped at 1.75x and clean at 1x. Kokoro shortens the silence before a sentence as speed rises, and audible speech starts late compared with the first word's predicted start. Measured (`scratchpad speeds.py`, 9 sentences, af_sarah; median delay):
+
+  | speed | 1.0 | 1.2 | 1.3 | 1.4 | 1.5 | 1.75 | 2.0 |
+  |---|---|---|---|---|---|---|---|
+  | delay (ms) | +25 | +55 | +75 | +100 | +105 | +135 | +190 |
+
+  Chrome's playback matched the voice's audio bit for bit, so the player was not at fault.
+  Tried and rejected: one extra boundary token in front, and a `…` pause in front; neither moved the onset.
+- **Decision:** `kokoro.js` asks the model for at most `MODEL_SPEED_LIMIT` (1.0). `time-stretch.js` (WSOLA: 30 ms Hann slices, ±10 ms search) speeds the audio up the rest of the way without changing pitch, and word timings scale with it.
+  - At 1.75x the median delay is now +19 ms (2.0x: +15 ms), as clean as 1x.
+  - Limit 1.25 measured +40 ms.
+  - Speed 1x is unchanged; `npm run test:voice` passes at 1.00x of the baseline.
+  - `AUDIO_CACHE_VERSION` is 3 (I2).
+- **Revisit when:** the user prefers the model's own fast delivery (raise the limit), or a model that handles speed without clipping. The local server's Kokoro probably has the same clipping at high speeds; it isn't changed here.

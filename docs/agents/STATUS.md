@@ -2,7 +2,7 @@
 
 > **Update this file at the start and end of every work session** (see AGENTS.md). Keep it short and current. Move finished detail to git history and settled questions to DECISIONS.md.
 
-- **Last updated:** 2026-12-02 · Claude Code · branch `feat/eink-ui` (includes `fix/wsola-overlap` and `fix/bluetooth-clipping`; Bottle Green and Playfair Display applied)
+- **Last updated:** 2026-12-03 · Claude Code · branch `fix/fast-speech-starts` (from `feat/eink-ui`; sentence starts fixed at high speed, waiting for the user's ear)
 - **Current goal (second round, the user's feedback of 2026-11-28):**
   - Fix the replay-cache error.
   - Remove the system-voice fallback: the user doesn't want it.
@@ -54,7 +54,13 @@ The user finds the UI tacky and asked for a warm, bookish, e-ink look. Plan: scr
   - Audible speech starts about 0.1 s after the first word's predicted start; at 1.0 it starts on time.
   - So the opening sound is probably lost inside the model at high speed. Chrome's output matches the voice's audio bit for bit, so playback is not the cause.
 - **Tried in scratch copies, not committed:** one extra boundary token (id 0) in front, and a `…` pause in front. Neither moved the onset much.
-- [ ] **Next action:** the user listens to `~/Desktop/reader-buddy-audio/1-…1.75x…wav` (current audio at their settings), `2-…1x…` and `3-…pause…`, and says whether file 1 is clipped. If it is, the fix belongs in the engine (I1, I2: bump `AUDIO_CACHE_VERSION`, run `npm run test:voice`, and have the user listen).
+- [x] **Confirmed by the user:** the voice's own audio is clipped at 1.75x ("yh its the speed").
+- [x] **Fix (D-012, branch `fix/fast-speech-starts` from `feat/eink-ui`):**
+  - Above 1x the model speaks at 1x, and `engine/time-stretch.js` (WSOLA) speeds the audio up without changing pitch.
+  - At 1.75x speech now starts on time (+19 ms, from +135 ms).
+  - `AUDIO_CACHE_VERSION` = 3.
+  - Tests: `engine-time-stretch.test.mjs` (18 checks); `npm run test:browser` 33 files, 310 checks; `npm run test:voice` 13 checks, at 1.00x of the baseline.
+- [ ] **Next action:** the user listens to `~/Desktop/reader-buddy-audio/A-…` (limit 1.0, committed) and `B-…` (limit 1.25) against `0-before-the-fix…`, and picks one. If B, set `MODEL_SPEED_LIMIT = 1.25` in `kokoro.js`. Then they try it in Chrome.
 
 ## Space-key fix (2026-12-02, branch `fix/space-key-hijack`)
 

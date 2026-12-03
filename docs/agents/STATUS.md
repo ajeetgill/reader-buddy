@@ -2,7 +2,7 @@
 
 > **Update this file at the start and end of every work session** (see AGENTS.md). Keep it short and current. Move finished detail to git history and settled questions to DECISIONS.md.
 
-- **Last updated:** 2026-12-02 · Claude Code · branch `fix/space-key-hijack` (from `fix/voice-quality-and-download`; space-key fix done, waiting for the user's check)
+- **Last updated:** 2026-12-02 · Claude Code · branch `feat/eink-ui` (from `fix/space-key-hijack`; e-ink restyle: waiting for the user to pick a direction)
 - **Current goal (second round, the user's feedback of 2026-11-28):**
   - Fix the replay-cache error.
   - Remove the system-voice fallback: the user doesn't want it.
@@ -13,7 +13,16 @@
   - `main` = `89cbce8`, the last good release-prep commit.
   - `wip/codex-2026-11-26` holds Codex's uncommitted work exactly as it was found (for reference only).
   - `fix/voice-quality-and-download`: the second round.
-  - `fix/space-key-hijack` is current; it builds on the one above.
+  - `fix/space-key-hijack`: the space-key fix; it builds on the one above.
+  - `feat/eink-ui` is current; it builds on `fix/space-key-hijack`.
+
+## E-ink restyle (2026-12-02, branch `feat/eink-ui`)
+
+The user finds the UI tacky and asked for a warm, bookish, e-ink look. Plan: screenshots, then a direction mock-up, then restyle the CSS only (no behaviour or manifest changes; system serif fonts only, so nothing is fetched).
+- [x] **Step 0.** The `frontend-design` plugin is installed (user scope, from the `anthropics/claude-code` marketplace). It loads in a new session.
+- [x] **Step 1. Screenshots.** `~/.venvs/rb-tests/bin/python tests/browser/screenshots.py <label>` saves the player (idle, playing, settings, minimised), the popup, the options page and the reader page, in light and dark, to `tests/browser/screenshots/<label>/` (gitignored). The `before` set is taken.
+- [ ] **Step 2. Pick a direction. IN PROGRESS.** Three mock-ups are on a private canvas: https://claude.ai/artifact/Xz6jL3mhZda52mLTxzAqYx (A warm frontlight, B Carta e-paper, C clothbound). **Next action:** the user picks one (or a mix).
+- [ ] **Step 3. Restyle.** Add CSS custom properties to `content.css`, `popup.css`, `options.css` and `reader.css`. Keep class names, the position logic and focus outlines. Then run `test:browser`, take an `after` set of screenshots, and check contrast.
 
 ## Space-key fix (2026-12-02, branch `fix/space-key-hijack`)
 
@@ -124,6 +133,8 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 - 2026-11-28 CDN probe: single stream 15.3 MB/s, 6 parallel ranges 14.2 MB/s.
 
 ## Noticed, not done
+
+- **Bug:** `extension/js/audio-transitioner.js:380` uses `overlapMs`, but `89cbce8` deleted its declaration. When chunks line up well (correlation > 0.7) the read fails with "Audio streaming error: overlapMs is not defined". The fake engine triggers it in `screenshots.py`; real speech probably triggers it sometimes.
 
 - `tests/crossfade-test-*` and `tests/performance-validation.js` are old manual checks that `npm test` doesn't run. Decide whether to keep them.
 - The replay cache lives in each website's origin, so "Clear cache" only clears the current site.

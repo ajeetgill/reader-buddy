@@ -59,3 +59,6 @@ tests/voice/out/
 
 # Packaged extension
 reader-buddy-*.zip
+
+# UI screenshots (tests/browser/screenshots.py)
+tests/browser/screenshots/

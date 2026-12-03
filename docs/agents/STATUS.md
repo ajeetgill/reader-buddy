@@ -2,7 +2,7 @@
 
 > **Update this file at the start and end of every work session** (see AGENTS.md). Keep it short and current. Move finished detail to git history and settled questions to DECISIONS.md.
 
-- **Last updated:** 2026-12-03 · Claude Code · branch `feat/eink-ui` (fast-forwarded to `fix/fast-speech-starts`; the high-speed sentence-start fix is chosen by ear)
+- **Last updated:** 2026-12-03 · Claude Code · branch `main` (everything below is merged and pushed: `89cbce8..eb2ae79`)
 - **Current goal (second round, the user's feedback of 2026-11-28):**
   - Fix the replay-cache error.
   - Remove the system-voice fallback: the user doesn't want it.
@@ -10,12 +10,11 @@
   - Plan: [`plans/2026-11-28-bundled-voice.md`](plans/2026-11-28-bundled-voice.md)
 - **First round:** fp32 fix, handoff system, voice test. Done; see the checklist below.
 - **Branches:**
-  - `main` = `89cbce8`, the last good release-prep commit.
-  - `wip/codex-2026-11-26` holds Codex's uncommitted work exactly as it was found (for reference only).
-  - `fix/voice-quality-and-download`: the second round.
-  - `fix/space-key-hijack`: the space-key fix; it builds on the one above.
-  - `feat/eink-ui` builds on `fix/space-key-hijack`.
-  - `fix/wsola-overlap`, `fix/bluetooth-clipping` and `fix/fast-speech-starts` were built on `feat/eink-ui` in turn. `feat/eink-ui` is fast-forwarded to each and is current.
+  - `main` = `eb2ae79` plus this status note, pushed to `origin` on 2026-12-03 with the user's approval ("push to main").
+    - It fast-forwarded over: the voice rounds (`fix/voice-quality-and-download`), the space-key fix, the restyle (`feat/eink-ui`), the overlapMs fix, the Bluetooth keep-alive, and the fast-speech fix.
+  - Those branches are now merged and can be deleted.
+  - `wip/codex-2026-11-26` keeps Codex's original snapshot for reference.
+  - Start new work on a branch from `main`.
 
 ## E-ink restyle (2026-12-02, branch `feat/eink-ui`)
 

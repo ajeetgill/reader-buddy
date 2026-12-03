@@ -175,3 +175,15 @@ Template:
   - the Chrome Web Store documents differential updates, or
   - a smaller fp32-quality model exists (D-008), or
   - update size becomes a problem for users. The alternative then is a first-run setup page with a Download button and progress bar, downloading from a pinned revision. The deleted downloader can be recovered from git (`8b8c5b1`).
+
+## D-010: The clothbound look (warm paper, one oxblood colour, system serifs)
+<a id="d-010"></a>
+- **Date:** 2026-12-02 · **Status:** accepted
+- **Context:** The user found the old UI tacky (indigo accents, glowing round buttons, a mono font for times) and asked for a warm, bookish, e-ink look. Of three mock-ups (https://claude.ai/artifact/Xz6jL3mhZda52mLTxzAqYx) they picked C, "Clothbound", with softer, rounder shapes than the mock-up.
+- **Decision:**
+  - Paper `#F4EEE2` and ink `#2A211A`, with one colour, oxblood `#7A2E2A`, from a cloth binding. It appears only on the band across the top, the play button, the timeline, the status dot and the line under the word being read. Dark mode is a night page: `#1F1A17` paper, `#EDE3D3` ink, `#D07F74` accent.
+  - System serif fonts only (`Iowan Old Style`, `Charter`, Palatino, Georgia). No web fonts are fetched (I4), and none are bundled, which would need a `web_accessible_resources` change.
+  - Rounded: 14 px on the player, 8–10 px on controls, round play buttons, a pill when minimised.
+  - The colours are CSS custom properties (`--rb-*`). They're defined at the end of `content.css`, as an override section whose selectors start with `.reader-buddy-widget[data-theme]`, and at the top of `popup.css`. `word-sync.js` sets the word box's colours inline; keep it in step with `rb-word-box` in `content.css`.
+  - Form-control outlines use `--rb-control-edge` so they reach 3:1 contrast. Text reaches 4.5:1 or more (soft text on paper is 5.5:1).
+- **Revisit when:** the user asks for another look, or the older indigo rules above the override section are cleaned out (then the overrides can move into the rules themselves).

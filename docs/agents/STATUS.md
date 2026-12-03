@@ -2,7 +2,7 @@
 
 > **Update this file at the start and end of every work session** (see AGENTS.md). Keep it short and current. Move finished detail to git history and settled questions to DECISIONS.md.
 
-- **Last updated:** 2026-12-02 · Claude Code · branch `feat/eink-ui` (from `fix/space-key-hijack`; e-ink restyle: waiting for the user to pick a direction)
+- **Last updated:** 2026-12-02 · Claude Code · branch `feat/eink-ui` (from `fix/space-key-hijack`; clothbound restyle of the player and popup done, waiting for the user's check)
 - **Current goal (second round, the user's feedback of 2026-11-28):**
   - Fix the replay-cache error.
   - Remove the system-voice fallback: the user doesn't want it.
@@ -21,8 +21,13 @@
 The user finds the UI tacky and asked for a warm, bookish, e-ink look. Plan: screenshots, then a direction mock-up, then restyle the CSS only (no behaviour or manifest changes; system serif fonts only, so nothing is fetched).
 - [x] **Step 0.** The `frontend-design` plugin is installed (user scope, from the `anthropics/claude-code` marketplace). It loads in a new session.
 - [x] **Step 1. Screenshots.** `~/.venvs/rb-tests/bin/python tests/browser/screenshots.py <label>` saves the player (idle, playing, settings, minimised), the popup, the options page and the reader page, in light and dark, to `tests/browser/screenshots/<label>/` (gitignored). The `before` set is taken.
-- [ ] **Step 2. Pick a direction. IN PROGRESS.** Three mock-ups are on a private canvas: https://claude.ai/artifact/Xz6jL3mhZda52mLTxzAqYx (A warm frontlight, B Carta e-paper, C clothbound). **Next action:** the user picks one (or a mix).
-- [ ] **Step 3. Restyle.** Add CSS custom properties to `content.css`, `popup.css`, `options.css` and `reader.css`. Keep class names, the position logic and focus outlines. Then run `test:browser`, take an `after` set of screenshots, and check contrast.
+- [x] **Step 2. Direction:** the user picked C, "Clothbound", with rounder shapes (D-010). Mock-ups: https://claude.ai/artifact/Xz6jL3mhZda52mLTxzAqYx
+- [x] **Step 3. Restyle the player, the word highlight, the notices and the toolbar popup.**
+  - `content.css`: a "Clothbound theme" section at the end overrides the old colours.
+  - `popup.css` is rewritten, and follows the system's light or dark setting.
+  - `word-sync.js`: only the word box's inline colours changed.
+  - Contrast: text 5.0:1 or more; control outlines 3.2:1 or more.
+- [ ] **Next action:** the user reloads the extension and checks the player and popup on a real page, in light and dark. Then: restyle the Settings page (`options.css`) and the reader page (`reader.css`) the same way, if they want it.
 
 ## Space-key fix (2026-12-02, branch `fix/space-key-hijack`)
 
@@ -133,6 +138,8 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 - 2026-11-28 CDN probe: single stream 15.3 MB/s, 6 parallel ranges 14.2 MB/s.
 
 ## Noticed, not done
+
+- `content.css` still carries old rules for classes no code uses any more (`rb-sentence*`, `rb-simple-sentence`, `rb-word-current`, `control-group`, `audio-controls`, `reader-buddy-floating-button`, `rb-progress-overlay` and more). Clearing them out would let the D-010 overrides fold into the rules.
 
 - **Bug:** `extension/js/audio-transitioner.js:380` uses `overlapMs`, but `89cbce8` deleted its declaration. When chunks line up well (correlation > 0.7) the read fails with "Audio streaming error: overlapMs is not defined". The fake engine triggers it in `screenshots.py`; real speech probably triggers it sometimes.
 

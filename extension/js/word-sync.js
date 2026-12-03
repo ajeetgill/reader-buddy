@@ -221,7 +221,8 @@ class WordSync {
       if (!r) { box.style.display = 'none'; return; }
       box.style.cssText = `display:block;position:fixed;left:${r.left - 2}px;top:${r.top - 1}px;` +
         `width:${r.width + 4}px;height:${r.height + 2}px;` +
-        'background-color:rgba(99,102,241,0.32);outline:1.5px solid rgba(99,102,241,0.75);' +
+        // Clothbound theme (D-010): a faint oxblood wash with an underline
+        'background-color:rgba(122,46,42,0.12);box-shadow:inset 0 -2px 0 #8E3630;' +
         'border-radius:3px;box-sizing:border-box;pointer-events:none;';
     });
     if (isNewWord) {

@@ -5,6 +5,8 @@
 #  3. with no server: the built-in voice prepares on install and reload,
 #     then reads and lights up words (a stand-in engine replaces the real model)
 #  4. selection, dragging, resizing, and settings keep the player in view
+#  5. with the player open, spaces typed into the page reach it (editors,
+#     web-component text boxes) and don't toggle playback
 # Needs: pip install playwright && playwright install chromium
 # Ports 8000, 8001 and 8123 must be free (stop your own server first).
 import asyncio, os, shutil, subprocess, sys, tempfile
@@ -187,6 +189,40 @@ async def player_position(p, ext):
     finally:
         await ctx.close()
 
+async def typing_with_player_open(p, ext):
+    ctx, sw, page, _ = await launch(p, ext)
+    toggles = []
+    page.on('console', lambda m: 'Toggle play/pause' in m.text and toggles.append(m.text))
+    try:
+        await sw.evaluate("chrome.storage.local.set({ engineLocation: 'server' })")
+        await page.evaluate("""() => {
+            const editor = Object.assign(document.createElement('div'), { id: 'editor', contentEditable: 'true' });
+            editor.style.minHeight = '40px';
+            document.body.append(editor);
+            const host = document.createElement('div');
+            host.id = 'host';
+            host.attachShadow({ mode: 'open' }).innerHTML = '<textarea></textarea>';
+            document.body.append(host);
+        }""")
+        await select_paragraph(page)
+        player = page.locator('.reader-buddy-widget')
+        await player.wait_for()
+        await page.locator('#editor').click()
+        await page.keyboard.type('one two three')
+        typed = await page.locator('#editor').inner_text()
+        print(ok(typed == 'one two three'), f'spaces reach an editor while the player is open ({typed!r})')
+        await page.locator('#host textarea').focus()
+        await page.keyboard.type('four five')
+        typed = await page.locator('#host textarea').input_value()
+        print(ok(typed == 'four five'), f'spaces reach a text box inside a web component ({typed!r})')
+        print(ok(not toggles), 'typing on the page never toggles playback')
+        await player.locator('.btn-play-pause').focus()
+        await page.keyboard.press('Space')
+        await asyncio.sleep(0.3)
+        print(ok(len(toggles) == 1), 'Space with the player focused still toggles playback')
+    finally:
+        await ctx.close()
+
 async def main():
     be_python = sys.argv[1] if len(sys.argv) > 1 else sys.executable
     site = subprocess.Popen([sys.executable, '-m', 'http.server', '8123', '-d', HERE], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -201,6 +237,7 @@ async def main():
                 await playback(p, be_python, ext)
                 await built_in_voice(p, ext)
                 await player_position(p, ext)
+                await typing_with_player_open(p, ext)
     finally:
         site.terminate()
 if __name__ == '__main__':

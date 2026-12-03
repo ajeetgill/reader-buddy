@@ -2,7 +2,7 @@
 
 > **Update this file at the start and end of every work session** (see AGENTS.md). Keep it short and current. Move finished detail to git history and settled questions to DECISIONS.md.
 
-- **Last updated:** 2026-11-28 · Claude Code · branch `fix/voice-quality-and-download` (second round A–E done; waiting for the user's check, then the merge)
+- **Last updated:** 2026-12-02 · Claude Code · branch `fix/space-key-hijack` (from `fix/voice-quality-and-download`; space-key fix done, waiting for the user's check)
 - **Current goal (second round, the user's feedback of 2026-11-28):**
   - Fix the replay-cache error.
   - Remove the system-voice fallback: the user doesn't want it.
@@ -12,9 +12,18 @@
 - **Branches:**
   - `main` = `89cbce8`, the last good release-prep commit.
   - `wip/codex-2026-11-26` holds Codex's uncommitted work exactly as it was found (for reference only).
-  - `fix/voice-quality-and-download` is current.
+  - `fix/voice-quality-and-download`: the second round.
+  - `fix/space-key-hijack` is current; it builds on the one above.
 
-## Second round (current)
+## Space-key fix (2026-12-02, branch `fix/space-key-hijack`)
+
+- [x] **Bug (user report):** with the player open, Space didn't type in editors on the page.
+  - Cause: a document-level Space shortcut in `content.js` (since July 2025) blocked every space outside `input`/`textarea`/`select` and toggled playback. That included contenteditable editors (Gmail, Docs, Notion) and text boxes inside web components.
+  - Fix: the page-wide shortcut is removed. The player's own shortcuts (`handleWidgetKeyboard`) still work when it has focus.
+  - Test: `extension.test.py` part 5. On the old code it fails 3 checks (typed `'onetwothree'`); with the fix all pass.
+- [ ] **Next action:** the user reloads the extension, opens the player, and types in an editor. Then merge this branch along with `fix/voice-quality-and-download`.
+
+## Second round
 
 - [x] **A. Replay-cache error fixed.**
   - `CachedAudioData.from()` rebuilds entries read back from IndexedDB. The bug dates from July 2025: every replay after a reload failed and the audio was generated again.
@@ -90,6 +99,7 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 
 ## Last verification
 
+- 2026-12-02, space-key fix: `cd tests && READER_BUDDY_BROWSER_PYTHON=~/.venvs/rb-tests/bin/python npm run test:browser`: 30 files, 274 checks, 0 failed, 0 skipped (`extension.test.py`: 23 checks, 4 of them new). Playwright 1.65.1 and its Chromium are now installed in `~/.venvs/rb-tests`. The voice test wasn't run: nothing in the engine changed.
 - 2026-11-28, second round:
   - `npm run test:release`: 31 files, 283 checks, 0 skipped.
   - `npm run test:voice` with the network blocked: ready in 2 s, every sentence at 1.00× of the fp32 baseline, 6.2× real time.

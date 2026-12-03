@@ -240,15 +240,10 @@ document.addEventListener('click', (e) => {
   readFromPoint(point);
 }, true);
 
-// Global spacebar shortcut
-document.addEventListener('keydown', (e) => {
-  if (floatingWidget && !e.target.matches('input, select, textarea')) {
-    if (e.key === ' ' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
-      e.preventDefault();
-      togglePlayPause();
-    }
-  }
-});
+// No page-wide keyboard shortcuts: keys belong to the page. A document-level
+// Space handler used to swallow spaces typed into editors (contenteditable,
+// shadow-DOM fields) while the player was open. The player's own shortcuts
+// (widget-ui.js, handleWidgetKeyboard) work when it has focus.
 
 // Stop audio when page is hidden (replaces blocked 'unload' in MV3)
 document.addEventListener('visibilitychange', () => {

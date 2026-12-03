@@ -207,7 +207,7 @@ Template:
 
 ## D-012: Above 1x, the voice speaks at 1x and the audio is sped up
 <a id="d-012"></a>
-- **Date:** 2026-12-03 · **Status:** accepted; the user is choosing between A (limit 1.0) and B (limit 1.25) by ear
+- **Date:** 2026-12-03 · **Status:** accepted. The user compared limit 1.0 (A) with 1.25 (B) by ear and chose A: "a works"
 - **Context:** The user heard the first sounds of every sentence cut off at their speed, 1.75x (voice af_sarah). They confirmed by ear that the voice's own audio is clipped at 1.75x and clean at 1x. Kokoro shortens the silence before a sentence as speed rises, and audible speech starts late compared with the first word's predicted start. Measured (`scratchpad speeds.py`, 9 sentences, af_sarah; median delay):
 
   | speed | 1.0 | 1.2 | 1.3 | 1.4 | 1.5 | 1.75 | 2.0 |

@@ -2,7 +2,7 @@
 
 > **Update this file at the start and end of every work session** (see AGENTS.md). Keep it short and current. Move finished detail to git history and settled questions to DECISIONS.md.
 
-- **Last updated:** 2026-12-03 · Claude Code · branch `fix/fast-speech-starts` (from `feat/eink-ui`; sentence starts fixed at high speed, waiting for the user's ear)
+- **Last updated:** 2026-12-03 · Claude Code · branch `feat/eink-ui` (fast-forwarded to `fix/fast-speech-starts`; the high-speed sentence-start fix is chosen by ear)
 - **Current goal (second round, the user's feedback of 2026-11-28):**
   - Fix the replay-cache error.
   - Remove the system-voice fallback: the user doesn't want it.
@@ -15,7 +15,7 @@
   - `fix/voice-quality-and-download`: the second round.
   - `fix/space-key-hijack`: the space-key fix; it builds on the one above.
   - `feat/eink-ui` builds on `fix/space-key-hijack`.
-  - `fix/wsola-overlap` (the overlapMs fix) and then `fix/bluetooth-clipping` were built on `feat/eink-ui`. `feat/eink-ui` is fast-forwarded to each and is current.
+  - `fix/wsola-overlap`, `fix/bluetooth-clipping` and `fix/fast-speech-starts` were built on `feat/eink-ui` in turn. `feat/eink-ui` is fast-forwarded to each and is current.
 
 ## E-ink restyle (2026-12-02, branch `feat/eink-ui`)
 
@@ -60,7 +60,8 @@ The user finds the UI tacky and asked for a warm, bookish, e-ink look. Plan: scr
   - At 1.75x speech now starts on time (+19 ms, from +135 ms).
   - `AUDIO_CACHE_VERSION` = 3.
   - Tests: `engine-time-stretch.test.mjs` (18 checks); `npm run test:browser` 33 files, 310 checks; `npm run test:voice` 13 checks, at 1.00x of the baseline.
-- [ ] **Next action:** the user listens to `~/Desktop/reader-buddy-audio/A-…` (limit 1.0, committed) and `B-…` (limit 1.25) against `0-before-the-fix…`, and picks one. If B, set `MODEL_SPEED_LIMIT = 1.25` in `kokoro.js`. Then they try it in Chrome.
+- [x] **The user listened and chose A** (limit 1.0, as committed): "a works".
+- [ ] **Next action:** the user reloads the extension and reads at 1.75x in Chrome. Then merge the stacked branches into `main` (with the user's OK).
 
 ## Space-key fix (2026-12-02, branch `fix/space-key-hijack`)
 

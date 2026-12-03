@@ -15,7 +15,7 @@
   - `fix/voice-quality-and-download`: the second round.
   - `fix/space-key-hijack`: the space-key fix; it builds on the one above.
   - `feat/eink-ui` builds on `fix/space-key-hijack`.
-  - `fix/wsola-overlap` (the overlapMs fix) built on `feat/eink-ui`. `feat/eink-ui` was then fast-forwarded to it and is current.
+  - `fix/wsola-overlap` (the overlapMs fix) and then `fix/bluetooth-clipping` were built on `feat/eink-ui`. `feat/eink-ui` is fast-forwarded to each and is current.
 
 ## E-ink restyle (2026-12-02, branch `feat/eink-ui`)
 
@@ -41,13 +41,14 @@ The user finds the UI tacky and asked for a warm, bookish, e-ink look. Plan: scr
   - Test: `tests/extension/audio-transitioner.test.js`. It fails 7 of 9 checks on the old code; all pass with the fix.
   - `screenshots.py` (fake engine) no longer shows the error. The real voice never reached that path in the checks below (its chunks start and end with silence, correlation 0), so real reads are unchanged.
 
-## "First letters of a sentence are skipped" (user report, 2026-12-02): not reproduced
+## "First letters of a sentence are skipped" (user report, 2026-12-02, branch `fix/bluetooth-clipping`)
 
-- The real voice was recorded end to end in the reader page. Each sentence's audio and what reached the speakers were compared (scratch harness, not committed).
-  - Every sentence arrived at full volume from its first sound (gain 1.00 over the first 100 ms, 5 of 5 sentences).
-  - Each sentence starts with about 0.4 s of silence: 0.2 s of exact zeros, then near-silence at about −86 dB. The model's word timings put the first word at 0.38–0.40 s, matching the audio.
-  - The player alone, fed real sentences arriving fast and slow, with and without crossfade, also cut nothing.
-- [ ] **Next action:** ask the user which output device they use (Bluetooth headphones can clip sound that follows silence), whether it happens on every sentence or only after pressing Play, and to listen to the recorded sentences.
+- **Checked and clean:**
+  - The real voice recorded end to end in the reader page: every sentence reaches Chrome's output whole (gain 1.00 over the first 100 ms, 5 of 5 sentences). The voice leaves about 0.4 s of silence before each sentence and about 0.55 s after.
+  - The user listened to the same audio as a WAV in QuickTime: "the audio is clear". In Chrome it is clipped.
+- **Their output is AirPods over Bluetooth** (`system_profiler SPAudioDataType`). The likely cause: the Bluetooth link idles in the silence between sentences, and waking it swallows the next sentence's first sounds.
+- [x] **Fix:** while reading, the player plays a faint noise at about −74 dBFS straight to the output (`startKeepAlive` / `stopKeepAlive` in `streaming-audio-player.js`). It starts with playback and stops on pause, stop and the end. Test: `audio-keepalive.test.js`; 5 of 9 checks fail without the change.
+- [ ] **Next action:** the user reloads the extension and listens on the AirPods. If sentences are still clipped, try a louder keep-alive (−60 dBFS) or ask Chrome for a longer latency (`latencyHint: 'playback'`).
 
 ## Space-key fix (2026-12-02, branch `fix/space-key-hijack`)
 

@@ -275,12 +275,47 @@ class StreamingAudioPlayer {
     // Adjust start time to account for initial delay
     this.startTime = this.audioContext.currentTime + (this.chunks.length > 0 && this.chunks[0].index === 0 ? this.initialDelay : 0);
     this.startProgressTracking();
+    this.startKeepAlive();
     
     if (this.onPlayCallback) {
       this.onPlayCallback();
     }
     
     console.log('[StreamingAudioPlayer] Playback started');
+  }
+
+  // While reading, play a faint noise far below hearing (about -74 dBFS)
+  // under the voice. Bluetooth headphones such as AirPods let the link idle
+  // in the silence between sentences and need a moment to wake, which cut
+  // off the first sounds of each sentence. The noise keeps the link awake.
+  startKeepAlive() {
+    if (this.keepAliveSource || !this.audioContext) return;
+    try {
+      const rate = this.audioContext.sampleRate || this.sampleRate;
+      const buffer = this.audioContext.createBuffer(1, rate, rate);
+      const data = buffer.getChannelData(0);
+      let seed = 12345;
+      for (let i = 0; i < data.length; i++) {
+        seed = (seed * 16807) % 2147483647;
+        data[i] = (seed / 2147483647 - 0.5) * 0.0004;
+      }
+      const source = this.audioContext.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      source.connect(this.audioContext.destination);
+      source.start();
+      this.keepAliveSource = source;
+    } catch (e) {
+      console.warn('[StreamingAudioPlayer] Keep-alive signal unavailable:', e);
+    }
+  }
+
+  stopKeepAlive() {
+    const source = this.keepAliveSource;
+    this.keepAliveSource = null;
+    if (!source) return;
+    try { source.stop(); } catch (e) { /* already stopped */ }
+    try { source.disconnect(); } catch (e) { /* already disconnected */ }
   }
 
   // Pause audio
@@ -302,6 +337,7 @@ class StreamingAudioPlayer {
     
     this.scheduledSources = [];
     this.stopProgressTracking();
+    this.stopKeepAlive();
     
     console.log('[StreamingAudioPlayer] Playback paused');
   }
@@ -322,6 +358,7 @@ class StreamingAudioPlayer {
     }
     
     this.startProgressTracking();
+    this.startKeepAlive();
     console.log('[StreamingAudioPlayer] Playback resumed');
   }
 
@@ -381,6 +418,7 @@ class StreamingAudioPlayer {
     this.isPlaying = false;
     this.isPaused = false;
     this.stopProgressTracking();
+    this.stopKeepAlive();
     
     console.log('[StreamingAudioPlayer] Playback stopped');
   }
@@ -471,6 +509,7 @@ class StreamingAudioPlayer {
   onStreamEnd() {
     this.isPlaying = false;
     this.stopProgressTracking();
+    this.stopKeepAlive();
     
     if (this.onEndedCallback) {
       this.onEndedCallback();

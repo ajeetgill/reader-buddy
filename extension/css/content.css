@@ -1863,6 +1863,21 @@ rb-word-box.rb-word-box {
 }
 .reader-buddy-widget[data-theme] .btn-play-pause-mini:hover { background: var(--rb-accent-hover); transform: none; }
 
+/* The play triangle's box is centred but its weight sits left of centre:
+   fill it and nudge it right so it looks centred in the round button */
+.reader-buddy-widget[data-theme] .btn-play-pause .play-icon svg,
+.reader-buddy-widget[data-theme] .btn-play-pause-mini .play-icon svg {
+  fill: currentColor;
+  stroke-linejoin: round;
+  transform: translateX(8%);
+}
+.reader-buddy-widget[data-theme] .btn-play-pause .play-icon,
+.reader-buddy-widget[data-theme] .btn-play-pause-mini .play-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 /* Keyboard focus: always visible, in the binding colour */
 .reader-buddy-widget[data-theme] button:focus-visible {
   outline: 2px solid var(--rb-accent);

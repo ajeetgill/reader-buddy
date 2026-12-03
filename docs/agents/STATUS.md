@@ -2,7 +2,7 @@
 
 > **Update this file at the start and end of every work session** (see AGENTS.md). Keep it short and current. Move finished detail to git history and settled questions to DECISIONS.md.
 
-- **Last updated:** 2026-12-02 · Claude Code · branch `fix/wsola-overlap` (from `feat/eink-ui`; overlapMs crash fixed; the restyle continues on top)
+- **Last updated:** 2026-12-02 · Claude Code · branch `feat/eink-ui` (fast-forwarded to include `fix/wsola-overlap`; play triangle centred; colour and wordmark options waiting on the user)
 - **Current goal (second round, the user's feedback of 2026-11-28):**
   - Fix the replay-cache error.
   - Remove the system-voice fallback: the user doesn't want it.
@@ -15,7 +15,7 @@
   - `fix/voice-quality-and-download`: the second round.
   - `fix/space-key-hijack`: the space-key fix; it builds on the one above.
   - `feat/eink-ui` builds on `fix/space-key-hijack`.
-  - `fix/wsola-overlap` is current; it builds on `feat/eink-ui`.
+  - `fix/wsola-overlap` (the overlapMs fix) built on `feat/eink-ui`. `feat/eink-ui` was then fast-forwarded to it and is current.
 
 ## E-ink restyle (2026-12-02, branch `feat/eink-ui`)
 
@@ -28,7 +28,12 @@ The user finds the UI tacky and asked for a warm, bookish, e-ink look. Plan: scr
   - `popup.css` is rewritten, and follows the system's light or dark setting.
   - `word-sync.js`: only the word box's inline colours changed.
   - Contrast: text 5.0:1 or more; control outlines 3.2:1 or more.
-- [ ] **Next action:** the user reloads the extension and checks the player and popup on a real page, in light and dark. Then: restyle the Settings page (`options.css`) and the reader page (`reader.css`) the same way, if they want it.
+- [x] **Play triangle centred.** Its box was centred but its weight sat about 2.5 px left. It is now filled and shifted right by 8% (`content.css`, after the minimised-player rules).
+- [ ] **Step 4. The user's feedback (2026-12-02):** the colours don't fit the pages, and they want a more luxurious wordmark font.
+  - Six palettes, each shown on a white and a dark page, plus eight wordmark fonts, are on the canvas: boards "Colour options" and "Wordmark fonts".
+    - Six of the fonts come with macOS: Didot, Bodoni 72, Big Caslon, Baskerville, Hoefler Text.
+    - Cormorant Garamond and Playfair Display would have to ship inside the extension. That needs a `web_accessible_resources` entry in `manifest.json`, which needs the user's OK.
+  - **Next action:** the user picks a palette and a font. Then apply them to the `--rb-*` tokens in `content.css` and `popup.css`, and the `word-sync.js` inline colours. After that: `options.css` and `reader.css`.
 
 ## overlapMs crash (2026-12-02, branch `fix/wsola-overlap`, from `feat/eink-ui`)
 

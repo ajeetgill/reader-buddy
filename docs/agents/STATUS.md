@@ -33,7 +33,10 @@ The user finds the UI tacky and asked for a warm, bookish, e-ink look. Plan: scr
   - Applied to `content.css` (tokens, word box, notices), `popup.css` and `word-sync.js`.
   - The font is in `extension/fonts/`, and `manifest.json` gains a `web_accessible_resources` entry for it alone.
   - Screenshots: `tests/browser/screenshots/green/`.
-- [ ] **Next action:** the user reloads the extension and checks the player and popup. Then restyle `options.css` and `reader.css` the same way.
+- [x] **Step 5. Settings and reader pages restyled** (2026-12-03).
+  - New `css/theme.css` holds the shared tokens and the wordmark `@font-face` for the popup, Settings and the reader page.
+  - `options.css` is rewritten. `reader.css` keeps its layout and PDF rules with the new colours. Both follow the system's light or dark setting.
+  - Screenshots: `tests/browser/screenshots/pages/`.
 
 ## overlapMs crash (2026-12-02, branch `fix/wsola-overlap`, from `feat/eink-ui`)
 
@@ -147,6 +150,7 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 
 ## Last verification
 
+- 2026-12-03, Settings and reader pages restyled, after the fast-speech fix: `npm run test:browser`: 33 files, 310 checks, 0 failed, 0 skipped. `npm run test:voice`: 13 checks.
 - 2026-12-02, Bottle Green, Playfair Display and the Bluetooth keep-alive: `npm run test:browser`: 32 files, 292 checks, 0 failed, 0 skipped.
 - 2026-12-02, space-key fix: `cd tests && READER_BUDDY_BROWSER_PYTHON=~/.venvs/rb-tests/bin/python npm run test:browser`: 30 files, 274 checks, 0 failed, 0 skipped (`extension.test.py`: 23 checks, 4 of them new). Playwright 1.65.1 and its Chromium are now installed in `~/.venvs/rb-tests`. The voice test wasn't run: nothing in the engine changed.
 - 2026-11-28, second round:

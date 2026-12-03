@@ -202,6 +202,7 @@ Template:
     - The file ships in `extension/fonts/`, so nothing is fetched at runtime (I4).
     - Its CSS family name is `RB Wordmark` and it is never renamed, so the font itself is unmodified.
     - Fallbacks: Didot, Bodoni 72, Georgia.
+  - The extension's own pages (popup, Settings, reader) share these tokens and the font in `css/theme.css`. The on-page player keeps its scoped copy at the end of `content.css`.
   - On web pages it loads from `chrome-extension://__MSG_@@extension_id__/…`, so `manifest.json` lists **only that file** in `web_accessible_resources`. This was the user's choice. Cost: a page could probe for that one URL and learn the extension is installed. It gains no access to anything.
 - **Revisit when:** the store review objects to the web-accessible font, or the user wants the wordmark in another face.
 

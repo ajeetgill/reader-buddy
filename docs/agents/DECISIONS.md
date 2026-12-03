@@ -187,3 +187,20 @@ Template:
   - The colours are CSS custom properties (`--rb-*`). They're defined at the end of `content.css`, as an override section whose selectors start with `.reader-buddy-widget[data-theme]`, and at the top of `popup.css`. `word-sync.js` sets the word box's colours inline; keep it in step with `rb-word-box` in `content.css`.
   - Form-control outlines use `--rb-control-edge` so they reach 3:1 contrast. Text reaches 4.5:1 or more (soft text on paper is 5.5:1).
 - **Revisit when:** the user asks for another look, or the older indigo rules above the override section are cleaned out (then the overrides can move into the rules themselves).
+
+## D-011: Bottle Green, with Playfair Display for the name
+<a id="d-011"></a>
+- **Date:** 2026-12-02 · **Status:** accepted (amends D-010's colour and font rules)
+- **Context:** The oxblood-on-cream look didn't fit most pages, and the user wanted a more luxurious font for the name. From six palettes and eight fonts on the canvas (boards "Colour options" and "Wordmark fonts"), they picked Bottle Green and Playfair Display.
+- **Decision:**
+  - The `--rb-*` tokens are Bottle Green:
+    - light: paper `#F5F4EE`, ink `#1D2520`, accent `#2C4A3A`
+    - dark: paper `#171D19`, ink `#E4E9E2`, accent `#8FC0A2`
+    - contrast: text 5.4:1 or more, control outlines 3.5:1 or more
+  - The word box (`word-sync.js` inline and `rb-word-box`) and the page notices use the same green.
+  - Only the name "Reader Buddy" uses Playfair Display (600, Latin subset, 23 KB, SIL OFL; the licence is next to it).
+    - The file ships in `extension/fonts/`, so nothing is fetched at runtime (I4).
+    - Its CSS family name is `RB Wordmark` and it is never renamed, so the font itself is unmodified.
+    - Fallbacks: Didot, Bodoni 72, Georgia.
+  - On web pages it loads from `chrome-extension://__MSG_@@extension_id__/…`, so `manifest.json` lists **only that file** in `web_accessible_resources`. This was the user's choice. Cost: a page could probe for that one URL and learn the extension is installed. It gains no access to anything.
+- **Revisit when:** the store review objects to the web-accessible font, or the user wants the wordmark in another face.

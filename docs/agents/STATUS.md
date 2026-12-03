@@ -2,7 +2,7 @@
 
 > **Update this file at the start and end of every work session** (see AGENTS.md). Keep it short and current. Move finished detail to git history and settled questions to DECISIONS.md.
 
-- **Last updated:** 2026-12-02 · Claude Code · branch `feat/eink-ui` (fast-forwarded to include `fix/wsola-overlap`; play triangle centred; colour and wordmark options waiting on the user)
+- **Last updated:** 2026-12-02 · Claude Code · branch `feat/eink-ui` (includes `fix/wsola-overlap` and `fix/bluetooth-clipping`; Bottle Green and Playfair Display applied)
 - **Current goal (second round, the user's feedback of 2026-11-28):**
   - Fix the replay-cache error.
   - Remove the system-voice fallback: the user doesn't want it.
@@ -29,11 +29,11 @@ The user finds the UI tacky and asked for a warm, bookish, e-ink look. Plan: scr
   - `word-sync.js`: only the word box's inline colours changed.
   - Contrast: text 5.0:1 or more; control outlines 3.2:1 or more.
 - [x] **Play triangle centred.** Its box was centred but its weight sat about 2.5 px left. It is now filled and shifted right by 8% (`content.css`, after the minimised-player rules).
-- [ ] **Step 4. The user's feedback (2026-12-02):** the colours don't fit the pages, and they want a more luxurious wordmark font.
-  - Six palettes, each shown on a white and a dark page, plus eight wordmark fonts, are on the canvas: boards "Colour options" and "Wordmark fonts".
-    - Six of the fonts come with macOS: Didot, Bodoni 72, Big Caslon, Baskerville, Hoefler Text.
-    - Cormorant Garamond and Playfair Display would have to ship inside the extension. That needs a `web_accessible_resources` entry in `manifest.json`, which needs the user's OK.
-  - **Next action:** the user picks a palette and a font. Then apply them to the `--rb-*` tokens in `content.css` and `popup.css`, and the `word-sync.js` inline colours. After that: `options.css` and `reader.css`.
+- [x] **Step 4. Bottle Green and Playfair Display (D-011).** Chosen by the user from the canvas boards "Colour options" and "Wordmark fonts".
+  - Applied to `content.css` (tokens, word box, notices), `popup.css` and `word-sync.js`.
+  - The font is in `extension/fonts/`, and `manifest.json` gains a `web_accessible_resources` entry for it alone.
+  - Screenshots: `tests/browser/screenshots/green/`.
+- [ ] **Next action:** the user reloads the extension and checks the player and popup. Then restyle `options.css` and `reader.css` the same way.
 
 ## overlapMs crash (2026-12-02, branch `fix/wsola-overlap`, from `feat/eink-ui`)
 
@@ -134,6 +134,7 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 
 ## Last verification
 
+- 2026-12-02, Bottle Green, Playfair Display and the Bluetooth keep-alive: `npm run test:browser`: 32 files, 292 checks, 0 failed, 0 skipped.
 - 2026-12-02, space-key fix: `cd tests && READER_BUDDY_BROWSER_PYTHON=~/.venvs/rb-tests/bin/python npm run test:browser`: 30 files, 274 checks, 0 failed, 0 skipped (`extension.test.py`: 23 checks, 4 of them new). Playwright 1.65.1 and its Chromium are now installed in `~/.venvs/rb-tests`. The voice test wasn't run: nothing in the engine changed.
 - 2026-11-28, second round:
   - `npm run test:release`: 31 files, 283 checks, 0 skipped.

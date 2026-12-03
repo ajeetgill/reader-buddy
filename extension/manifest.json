@@ -44,6 +44,12 @@
       ]
     }
   ],
+  "web_accessible_resources": [
+    {
+      "resources": ["fonts/playfair-display-600-latin.woff2"],
+      "matches": ["<all_urls>"]
+    }
+  ],
   "commands": {
     "read-selection": {
       "suggested_key": {

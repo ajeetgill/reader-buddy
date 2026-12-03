@@ -48,7 +48,13 @@ The user finds the UI tacky and asked for a warm, bookish, e-ink look. Plan: scr
   - The user listened to the same audio as a WAV in QuickTime: "the audio is clear". In Chrome it is clipped.
 - **Their output is AirPods over Bluetooth** (`system_profiler SPAudioDataType`). The likely cause: the Bluetooth link idles in the silence between sentences, and waking it swallows the next sentence's first sounds.
 - [x] **Fix:** while reading, the player plays a faint noise at about −74 dBFS straight to the output (`startKeepAlive` / `stopKeepAlive` in `streaming-audio-player.js`). It starts with playback and stops on pause, stop and the end. Test: `audio-keepalive.test.js`; 5 of 9 checks fail without the change.
-- [ ] **Next action:** the user reloads the extension and listens on the AirPods. If sentences are still clipped, try a louder keep-alive (−60 dBFS) or ask Chrome for a longer latency (`latencyHint: 'playback'`).
+- [x] The user reports it **also happens without AirPods**, so Bluetooth isn't the cause. The keep-alive stays in (harmless), but it is probably not the fix.
+- **Their settings** (read from Chrome's extension storage): speed **1.75**, voice **af_sarah**. Earlier checks used 1.0 and af_bella.
+  - At 1.75 the voice's lead-in shrinks to about 0.22 s, but the exact-zero run at the start stays at about 0.2 s.
+  - Audible speech starts about 0.1 s after the first word's predicted start; at 1.0 it starts on time.
+  - So the opening sound is probably lost inside the model at high speed. Chrome's output matches the voice's audio bit for bit, so playback is not the cause.
+- **Tried in scratch copies, not committed:** one extra boundary token (id 0) in front, and a `…` pause in front. Neither moved the onset much.
+- [ ] **Next action:** the user listens to `~/Desktop/reader-buddy-audio/1-…1.75x…wav` (current audio at their settings), `2-…1x…` and `3-…pause…`, and says whether file 1 is clipped. If it is, the fix belongs in the engine (I1, I2: bump `AUDIO_CACHE_VERSION`, run `npm run test:voice`, and have the user listen).
 
 ## Space-key fix (2026-12-02, branch `fix/space-key-hijack`)
 

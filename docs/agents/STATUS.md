@@ -2,7 +2,7 @@
 
 > **Update this file at the start and end of every work session** (see AGENTS.md). Keep it short and current. Move finished detail to git history and settled questions to DECISIONS.md.
 
-- **Last updated:** 2026-12-08 · Claude Code · branch `feat/popup-and-switch` (from `main`, not merged)
+- **Last updated:** 2026-12-08 · Claude Code · branch `audit/2026-12` (from `feat/popup-and-switch`; neither is merged)
 - **Current goal (second round, the user's feedback of 2026-11-28):**
   - Fix the replay-cache error.
   - Remove the system-voice fallback: the user doesn't want it.
@@ -15,6 +15,15 @@
   - Those branches are now merged and can be deleted.
   - `wip/codex-2026-11-26` keeps Codex's original snapshot for reference.
   - Start new work on a branch from `main`.
+
+## Feature audit (2026-12-08, branch `audit/2026-12`)
+
+The user asked for a full audit: every feature working, no dead points. Agreed: report first, then the user picks the fixes; the server is in scope.
+- [x] **Report:** [`audit-2026-12.md`](audit-2026-12.md), with the feature list and findings F1–F9.
+  - Serious: **F1** Pause doesn't pause once generation has ended, which is almost always; **F2** switching tabs stops the read.
+  - Then **F3** Settings changes don't reach open pages, and open pages undo them; **F5** Read silently does nothing on tabs without the content script.
+- [x] **Probes:** `tests/browser/audit.test.py`, not in `run-all.mjs`. Its FAIL lines are the findings; move each check into `extension.test.py` when its fix lands.
+- [ ] **Next action:** the user picks which findings to fix. Suggested order: F1+F6, F2, F3, F5(a), then F4/F7/F8/F9 together. One branch each, from `audit/2026-12`.
 
 ## Popup, on/off switch, lighter paper (2026-12-08, branch `feat/popup-and-switch`)
 
@@ -159,6 +168,7 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 
 ## Last verification
 
+- 2026-12-08, audit baseline: `npm run test:release`: 34 files, 335 checks, 0 failed, 0 skipped (voice test included). `tests/browser/audit.test.py`: 37 OK, 9 FAIL (the findings); with the real server running, `real_server` and `server_drop`: 7 of 7 OK.
 - 2026-12-08, popup and switch: `npm test` all pass; `npm run test:browser`: 33 files, 322 checks, 0 failed, 0 skipped. Voice test not run: nothing in the engine changed.
 - 2026-12-03, Settings and reader pages restyled, after the fast-speech fix: `npm run test:browser`: 33 files, 310 checks, 0 failed, 0 skipped. `npm run test:voice`: 13 checks.
 - 2026-12-02, Bottle Green, Playfair Display and the Bluetooth keep-alive: `npm run test:browser`: 32 files, 292 checks, 0 failed, 0 skipped.

@@ -2,7 +2,7 @@
 
 > **Update this file at the start and end of every work session** (see AGENTS.md). Keep it short and current. Move finished detail to git history and settled questions to DECISIONS.md.
 
-- **Last updated:** 2026-12-08 · Claude Code · branch `audit/2026-12` (from `feat/popup-and-switch`; neither is merged)
+- **Last updated:** 2026-12-08 · Claude Code · stacked fix branches on `audit/2026-12` (`fix/pause` …); nothing merged
 - **Current goal (second round, the user's feedback of 2026-11-28):**
   - Fix the replay-cache error.
   - Remove the system-voice fallback: the user doesn't want it.
@@ -23,7 +23,11 @@ The user asked for a full audit: every feature working, no dead points. Agreed: 
   - Serious: **F1** Pause doesn't pause once generation has ended, which is almost always; **F2** switching tabs stops the read.
   - Then **F3** Settings changes don't reach open pages, and open pages undo them; **F5** Read silently does nothing on tabs without the content script.
 - [x] **Probes:** `tests/browser/audit.test.py`, not in `run-all.mjs`. Its FAIL lines are the findings; move each check into `extension.test.py` when its fix lands.
-- [ ] **Next action:** the user picks which findings to fix. Suggested order: F1+F6, F2, F3, F5(a), then F4/F7/F8/F9 together. One branch each, from `audit/2026-12`.
+- [x] The user chose to fix all of them (2026-12-08). Decisions: F5 adds the `scripting` permission and removes `activeTab`; F2 keeps reading in background tabs; F3 applies Settings changes right away. Plan: `~/.claude/plans/i-want-you-to-golden-hummingbird-…md`.
+- **Fixes, stacked branches:**
+  - [x] **1. `fix/pause` (F1, F6, F8).** `isStreamingMode` is renamed `isGenerating` and means only "the voice is still producing". Pause, resume and volume act on the player whenever it has audio. The dead non-streaming path (`'audio'`, `playAudio`, `currentAudio`) is removed. Tests: `player-controls.test.mjs` (10 checks; the old code fails 9), `extension.test.py` part 7.
+  - [ ] **2. `fix/background-tab` (F2).** IN PROGRESS. Next action: replace the `visibilitychange` stop in `content.js` with `pagehide`, and re-sync the highlight on return.
+  - [ ] 3. `fix/settings-sync` (F3) · 4. `fix/inject-on-demand` (F5, permissions; ask the user about the "!" badge for unreadable pages first) · 5. `fix/audit-small` (F4, F7, F9) · 6. finish (delete `audit.test.py`, mark the audit doc, `test:release`).
 
 ## Popup, on/off switch, lighter paper (2026-12-08, branch `feat/popup-and-switch`)
 
@@ -168,6 +172,7 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 
 ## Last verification
 
+- 2026-12-08, `fix/pause`: `npm test` 33 files, 302 checks; `npm run test:browser` 34 files, 335 checks; 0 failed, 0 skipped.
 - 2026-12-08, audit baseline: `npm run test:release`: 34 files, 335 checks, 0 failed, 0 skipped (voice test included). `tests/browser/audit.test.py`: 37 OK, 9 FAIL (the findings); with the real server running, `real_server` and `server_drop`: 7 of 7 OK.
 - 2026-12-08, popup and switch: `npm test` all pass; `npm run test:browser`: 33 files, 322 checks, 0 failed, 0 skipped. Voice test not run: nothing in the engine changed.
 - 2026-12-03, Settings and reader pages restyled, after the fast-speech fix: `npm run test:browser`: 33 files, 310 checks, 0 failed, 0 skipped. `npm run test:voice`: 13 checks.

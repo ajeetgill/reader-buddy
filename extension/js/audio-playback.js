@@ -31,13 +31,6 @@ function updateProgressDisplay(percent, currentTime, duration) {
   if (visualFeedbackManager) visualFeedbackManager.updateProgress(percent);
 }
 
-function updateProgress() {
-  if (!floatingWidget || !currentAudio) return;
-  const current  = currentAudio.currentTime;
-  const duration = audioDuration || 0;
-  updateProgressDisplay(duration > 0 ? (current / duration) * 100 : 0, current, duration);
-}
-
 function updateStreamingProgress(progress) {
   if (isDraggingProgress) return; // the user is moving the handle
   if (readTimeline && streamingPlayer) {
@@ -179,13 +172,6 @@ function setAudioState(newState) {
   updatePlayPauseButton();
 }
 
-// ---- Progress tracking ----
-
-function startProgressTracking() {
-  clearInterval(progressInterval);
-  progressInterval = setInterval(updateProgress, 250);
-}
-
 // ---- Cleanup ----
 
 function cleanupHighlighting() {
@@ -231,25 +217,22 @@ function togglePlayPause() {
   }
 }
 
+// Pause and resume act on the player whenever it has audio, including after the
+// voice has finished generating (isGenerating false): reads are generated
+// faster than they play, so that's most of every read (audit F1).
 function pauseAudio() {
   if (audioState !== AudioState.PLAYING) {
     console.warn('[Reader Buddy] Cannot pause — not playing');
     return;
   }
   try {
-    if (isStreamingMode && streamingPlayer) {
-      streamingPlayer.pause();
-      setAudioState(AudioState.PAUSED);
-      console.log('[Reader Buddy] Streaming audio paused');
-    } else if (currentAudio) {
-      currentAudio.pause();
-      setAudioState(AudioState.PAUSED);
-      clearInterval(progressInterval);
-      console.log('[Reader Buddy] Audio paused');
-    } else {
+    if (!streamingPlayer || !streamingPlayer.isPlaying) {
       console.error('[Reader Buddy] No audio to pause');
       setAudioState(AudioState.STOPPED);
+      return;
     }
+    streamingPlayer.pause();
+    setAudioState(AudioState.PAUSED);
   } catch (error) {
     console.error('[Reader Buddy] Error pausing audio:', error);
     showError('Failed to pause audio. Try stopping and restarting.');
@@ -264,28 +247,14 @@ function resumeAudio() {
     return;
   }
   try {
-    if (isStreamingMode && streamingPlayer) {
-      streamingPlayer.resume();
-      audioState = AudioState.PLAYING;
-      updatePlayPauseButton();
-      console.log('[Reader Buddy] Streaming audio resumed');
-    } else if (currentAudio) {
-      currentAudio.play()
-        .then(() => {
-          setAudioState(AudioState.PLAYING);
-          startProgressTracking();
-          console.log('[Reader Buddy] Audio resumed');
-        })
-        .catch(error => {
-          console.error('[Reader Buddy] Resume failed:', error);
-          showError('Failed to resume audio. Please select the text and try again.');
-          audioState = AudioState.STOPPED;
-          updatePlayPauseButton();
-        });
-    } else {
+    if (!streamingPlayer || !streamingPlayer.isPlaying) {
       console.error('[Reader Buddy] No audio to resume');
       setAudioState(AudioState.STOPPED);
+      return;
     }
+    // Playing first: resume() ends the read at once if it was paused at the very end
+    setAudioState(AudioState.PLAYING);
+    streamingPlayer.resume();
   } catch (error) {
     console.error('[Reader Buddy] Error resuming audio:', error);
     showError('Failed to resume audio. Please select the text and try again.');
@@ -295,11 +264,6 @@ function resumeAudio() {
 }
 
 function skipAudio(seconds) {
-  if (currentAudio) {
-    currentAudio.currentTime = Math.max(0, Math.min(audioDuration, currentAudio.currentTime + seconds));
-    updateProgress();
-    return;
-  }
   if (streamingPlayer && streamingPlayer.isPlaying) {
     seekStreaming(streamingPlayer.getAudioPosition() + seconds);
   }
@@ -339,21 +303,11 @@ function notifyBackendStop() {
 function stopAudioOnly() {
   notifyBackendStop();
   try {
-    // Always stop the streaming player — isStreamingMode may already be false
-    // after handleStreamEnd, but the Web Audio nodes are still playing.
     if (streamingPlayer) streamingPlayer.stop();
-    isStreamingMode = false;
-    if (currentAudio) {
-      currentAudio.pause();
-      currentAudio.currentTime = 0;
-      currentAudio = null;
-    }
+    isGenerating = false;
     currentStreamCache = null;
     audioState = AudioState.STOPPED;
-    currentTime = 0;
-    clearInterval(progressInterval);
     updatePlayPauseButton();
-    updateProgress();
   } catch (error) {
     console.error('[Reader Buddy] Error in stopAudioOnly:', error);
     audioState = AudioState.STOPPED;
@@ -373,56 +327,6 @@ function stopAudio() {
   hideStatus();
   if (visualFeedbackManager) visualFeedbackManager.hideProgressBar();
   cleanupHighlighting();
-}
-
-// ---- Non-streaming audio playback (fallback) ----
-
-function playAudio(audioUrl) {
-  stopAudioOnly();
-  showStatus('Loading audio...');
-  setAudioState(AudioState.LOADING);
-
-  currentAudio = new Audio(audioUrl);
-  currentAudio.playbackRate = currentSpeed;
-  currentAudio.volume = currentVolume;
-
-  currentAudio.addEventListener('error', () => {
-    showError('Failed to play audio.');
-    hideStatus();
-    audioState = AudioState.STOPPED;
-    updatePlayPauseButton();
-  });
-
-  currentAudio.addEventListener('loadedmetadata', () => {
-    audioDuration = currentAudio.duration;
-    updateProgress();
-  });
-
-  currentAudio.addEventListener('play', () => {
-    showStatus('Playing...');
-    audioState = AudioState.PLAYING;
-    updatePlayPauseButton();
-    startProgressTracking();
-    setTimeout(hideStatus, 1000);
-  });
-
-  currentAudio.play().catch(error => {
-    console.error('[Reader Buddy] Playback failed:', error);
-    showError(`Failed to play audio: ${error.message}`);
-    hideStatus();
-    audioState = AudioState.STOPPED;
-    updatePlayPauseButton();
-  });
-
-  currentAudio.addEventListener('ended', () => {
-    audioState = AudioState.STOPPED;
-    updatePlayPauseButton();
-    clearInterval(progressInterval);
-    currentTime = 0;
-    updateProgress();
-    if (visualFeedbackManager) visualFeedbackManager.hideProgressBar();
-    cleanupHighlighting();
-  });
 }
 
 // ---- Cached audio playback ----
@@ -450,7 +354,7 @@ async function playCachedAudio(cachedData) {
 
   streamingPlayer.endStreaming();
   if (readTimeline) readTimeline.completePart();
-  isStreamingMode = true;
+  isGenerating = false;   // nothing to generate: the whole read came from the cache
   setAudioState(AudioState.PLAYING);
 
   if (!wordSyncCached && wordSync) wordSync.clear();
@@ -696,7 +600,7 @@ async function playSelectedText(resume = null) {
 
 function handleStreamStart(data) {
   console.log('[Reader Buddy] Stream started:', data);
-  isStreamingMode = true;
+  isGenerating = true;
   audioState = AudioState.PLAYING;
 
   if (streamingPlayer) {
@@ -728,7 +632,7 @@ function handleStreamStart(data) {
 }
 
 function handleAudioChunk(data) {
-  if (!streamingPlayer || !isStreamingMode) {
+  if (!streamingPlayer || !isGenerating) {
     console.warn('[Reader Buddy] Received audio chunk but not in streaming mode');
     return;
   }
@@ -769,7 +673,7 @@ function handleAudioChunk(data) {
 function handleStreamEnd(data) {
   hideStatus();
   console.log('[Reader Buddy] Stream ended:', data);
-  isStreamingMode = false;
+  isGenerating = false;
   if (streamingPlayer) streamingPlayer.endStreaming();
   if (readTimeline) readTimeline.completePart();
 

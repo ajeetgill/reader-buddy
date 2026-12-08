@@ -32,9 +32,9 @@ const sent = []; w.chrome = { runtime: { lastError: null, sendMessage: (m, cb) =
 w.setTimeout = (fn) => 0; w.console.log = () => {};
 const prelude = `
 let currentVoice='af_bella', currentSpeed=1, userPreferences={initialPlaybackDelay:0}, selectedTextCache=null,
-  pendingReadRange=null, lastSelectionRange=null, isStreamingMode=false, audioCache=null, currentStreamCache=null,
+  pendingReadRange=null, lastSelectionRange=null, isGenerating=false, audioCache=null, currentStreamCache=null,
   simpleTextSync=null, textHighlighter=null, currentPlayingContainer=null, isHighlightingEnabled=true,
-  visualFeedbackManager=null, progressInterval=null, currentTime=0, audioDuration=0, currentAudio=null,
+  visualFeedbackManager=null,
   floatingWidget=null, wordSync=null, currentVolume=1;
 const AudioState={STOPPED:'stopped',PLAYING:'playing',PAUSED:'paused',LOADING:'loading'}; let audioState='stopped';
 function showStatus(){} function hideStatus(){} function showError(m){ window.lastErr=m; } function updatePlayPauseButton(){}

@@ -223,10 +223,6 @@ function handleBackendEvent(data) {
       handleStreamEnd(data);
       break;
 
-    case 'audio':
-      handleAudioResponse(data);
-      break;
-
     case 'error':
       handleErrorResponse(data);
       break;
@@ -341,29 +337,6 @@ function handleStreamEnd(data) {
   // Clean up
   streamingSessions.delete(requestId);
   pendingRequests.delete(requestId);
-}
-
-// Handle non-streaming audio response (fallback)
-function handleAudioResponse(data) {
-  const request = pendingRequests.get(data.requestId);
-  if (!request) {
-    console.error('No pending request found for audio:', data.requestId);
-    return;
-  }
-  
-  // Send audio to the requesting tab
-  sendToTab(request.tabId, {
-    action: 'playAudio',
-    requestId: data.requestId,
-    audioUrl: data.audio,
-    format: data.format || 'wav',
-    sampleRate: data.sampleRate || 24000
-  }).catch(error => {
-    console.error('Failed to send audio to tab:', error);
-  });
-  
-  // Clean up
-  pendingRequests.delete(data.requestId);
 }
 
 // Handle error response

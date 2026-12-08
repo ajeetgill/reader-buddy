@@ -310,10 +310,7 @@ function setupWidgetEventListeners() {
     userPreferences.speed = currentSpeed;
     const speedValue = floatingWidget.querySelector('.speed-value');
     if (speedValue) speedValue.textContent = `${currentSpeed}x`;
-    if (currentAudio && !isStreamingMode) currentAudio.playbackRate = currentSpeed;
-    // Streaming audio: works even after the server has finished sending
-    // (isStreamingMode is false then, but audio is still playing)
-    if (!currentAudio) restartAtNewSpeed();
+    restartAtNewSpeed();   // from the current sentence, also after generation has ended
     savePreferences();
   });
 
@@ -329,8 +326,7 @@ function setupWidgetEventListeners() {
     }
     if (volSlider) { volSlider.value = currentVolume; syncRangeStyle(volSlider); }
     userPreferences.volume = currentVolume;
-    if (currentAudio) currentAudio.volume = currentVolume;
-    if (isStreamingMode && streamingPlayer) streamingPlayer.setVolume(currentVolume);
+    if (streamingPlayer) streamingPlayer.setVolume(currentVolume);   // also after generation has ended
     savePreferences();
   });
 
@@ -339,8 +335,7 @@ function setupWidgetEventListeners() {
     syncRangeStyle(e.target);
     currentVolume = parseFloat(e.target.value);
     userPreferences.volume = currentVolume;
-    if (currentAudio) currentAudio.volume = currentVolume;
-    if (isStreamingMode && streamingPlayer) streamingPlayer.setVolume(currentVolume);
+    if (streamingPlayer) streamingPlayer.setVolume(currentVolume);   // also after generation has ended
     savePreferences();
   });
 
@@ -419,15 +414,11 @@ function setupWidgetEventListeners() {
       return Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     };
     // Streaming: the bar is the whole selection, by words (see read-timeline.js)
-    const canSeek = () => currentAudio ? audioDuration > 0 : !!(streamingPlayer && streamingPlayer.isPlaying);
+    const canSeek = () => !!(streamingPlayer && streamingPlayer.isPlaying);
     const showAt = (e) => {
       const f = fractionAt(e);
-      if (currentAudio) {
-        updateProgressDisplay(f * 100, f * audioDuration, audioDuration);
-      } else {
-        const snap = timelineSnapshot();
-        updateProgressDisplay(f * 100, snap ? snap.position : 0, snap ? snap.total : null);
-      }
+      const snap = timelineSnapshot();
+      updateProgressDisplay(f * 100, snap ? snap.position : 0, snap ? snap.total : null);
     };
     progressBar.addEventListener('pointerdown', (e) => {
       if (!canSeek()) return;
@@ -442,8 +433,7 @@ function setupWidgetEventListeners() {
     const finish = (e) => {
       if (!isDraggingProgress) return;
       isDraggingProgress = false;
-      if (currentAudio) currentAudio.currentTime = fractionAt(e) * audioDuration;
-      else seekToFraction(fractionAt(e));
+      seekToFraction(fractionAt(e));
     };
     progressBar.addEventListener('pointerup', finish);
     progressBar.addEventListener('pointercancel', () => { isDraggingProgress = false; });

@@ -10,6 +10,8 @@
 #  6. the on/off switch: off stops the read, unloads the voice, refuses new
 #     reads (page and reader page), and the popup says so; Settings → Theme
 #     applies to the extension's own pages
+#  7. Pause after the voice has finished generating: the audio, clock and
+#     highlight stop, and Play carries on from there (audit F1)
 # Needs: pip install playwright && playwright install chromium
 # Ports 8000, 8001 and 8123 must be free (stop your own server first).
 import asyncio, os, shutil, subprocess, sys, tempfile
@@ -281,6 +283,35 @@ async def switched_off(p, ext):
     finally:
         await ctx.close()
 
+async def pause_after_generation(p, ext):
+    ctx, sw, page, errors = await launch(p, ext)
+    try:
+        await sw.evaluate("""async () => { const end = Date.now() + 12000;
+            while (browserBackend.engineStatus().state !== 'ready' && Date.now() < end) await new Promise(r => setTimeout(r, 100)); }""")
+        await select_paragraph(page); await press_play(sw)
+        label = lambda: page.evaluate("document.querySelector('.btn-play-pause')?.getAttribute('aria-label')")
+        clock = lambda: page.evaluate("document.querySelector('.time-current')?.textContent")
+        word = lambda: page.evaluate("""(() => { const b = [...document.querySelectorAll('.rb-word-box')].find(b => b.offsetWidth > 0);
+            return b ? Math.round(b.getBoundingClientRect().left) + ',' + Math.round(b.getBoundingClientRect().top) : null; })()""")
+        for _ in range(50):
+            if await label() == 'Pause': break
+            await asyncio.sleep(0.2)
+        await asyncio.sleep(1.2)   # the stand-in voice has generated the whole paragraph by now
+        await page.locator('.btn-play-pause').click(); await asyncio.sleep(0.4)
+        c0, w0 = await clock(), await word()
+        await asyncio.sleep(1.5)
+        c1, w1 = await clock(), await word()
+        bar = await page.evaluate("getComputedStyle(document.querySelector('.progress-section')).display")
+        print(ok(await label() == 'Play' and c0 == c1 and w0 == w1 and bar != 'none'),
+              f'pause after generation ended: clock {c0} -> {c1}, word {w0} -> {w1}, progress bar {bar}')
+        await page.locator('.btn-play-pause').click(); await asyncio.sleep(0.6)
+        c2 = await clock()
+        secs = lambda t: int(t.split(':')[0]) * 60 + int(t.split(':')[1])
+        print(ok(await label() == 'Pause' and secs(c2) >= secs(c1)), f'Play carries on from {c1} (now {c2}), not from the start')
+        print(ok(not errors), f'no page errors {errors[:2]}')
+    finally:
+        await ctx.close()
+
 async def main():
     be_python = sys.argv[1] if len(sys.argv) > 1 else sys.executable
     site = subprocess.Popen([sys.executable, '-m', 'http.server', '8123', '-d', HERE], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -297,6 +328,7 @@ async def main():
                 await player_position(p, ext)
                 await typing_with_player_open(p, ext)
                 await switched_off(p, ext)
+                await pause_after_generation(p, ext)
     finally:
         site.terminate()
 if __name__ == '__main__':

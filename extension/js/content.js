@@ -2,7 +2,6 @@
 
 // ---- Global state ----
 
-let currentAudio = null;
 let floatingWidget = null;
 let selectedTextCache = null;
 let userDismissedText = null;
@@ -24,9 +23,6 @@ const BUTTON_DEBOUNCE_MS = 300;
 let currentSpeed = 1.0;
 let currentVoice = 'af_bella';
 let currentVolume = 1.0;
-let audioDuration = 0;
-let currentTime = 0;
-let progressInterval = null;
 let isMinimized = false;
 let isDraggingProgress = false; // the user is dragging the progress bar handle
 
@@ -39,7 +35,7 @@ let audioCache = null;
 let currentStreamCache = null;
 let isHighlightingEnabled = true;
 let currentPlayingContainer = null;
-let isStreamingMode = false;
+let isGenerating = false;   // the voice is still producing the current read (playback may run longer)
 let isBackendConnected = false;
 
 let userPreferences = ReaderBuddyPrefs.migrate();
@@ -279,12 +275,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       if (request.requestId === activeReadId) {
         activeReadId = null;
         handleStreamEnd(request);
-      }
-      break;
-    case 'playAudio':
-      if (request.requestId === activeReadId) {
-        activeReadId = null;
-        playAudio(request.audioUrl);
       }
       break;
     case 'readFailed':

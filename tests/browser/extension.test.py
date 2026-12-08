@@ -12,6 +12,8 @@
 #     applies to the extension's own pages
 #  7. Pause after the voice has finished generating: the audio, clock and
 #     highlight stop, and Play carries on from there (audit F1)
+#  8. the Settings page reaches an open player right away, and the player
+#     saving a change keeps what Settings saved (audit F3)
 # Needs: pip install playwright && playwright install chromium
 # Ports 8000, 8001 and 8123 must be free (stop your own server first).
 import asyncio, os, shutil, subprocess, sys, tempfile
@@ -312,6 +314,28 @@ async def pause_after_generation(p, ext):
     finally:
         await ctx.close()
 
+async def settings_reach_open_pages(p, ext):
+    ctx, sw, page, errors = await launch(p, ext)
+    try:
+        ext_id = sw.url.split('/')[2]
+        await select_paragraph(page)
+        await page.locator('.reader-buddy-widget').wait_for()
+        options = await ctx.new_page()
+        await options.goto(f'chrome-extension://{ext_id}/options.html'); await asyncio.sleep(0.8)
+        await options.locator('#speed').fill('1.5'); await options.locator('#speed').dispatch_event('change'); await asyncio.sleep(0.4)
+        await options.locator('#theme').select_option('dark'); await asyncio.sleep(0.4)
+        await options.close(); await asyncio.sleep(0.3)
+        theme = await page.evaluate("document.querySelector('.reader-buddy-widget')?.getAttribute('data-theme')")
+        speed = await page.evaluate("document.querySelector('.speed-slider')?.value")
+        print(ok(theme == 'dark' and speed == '1.5'), f'Settings reach the open player without a reload (theme {theme}, speed {speed})')
+        await page.locator('.volume-slider-compact').fill('0.6'); await asyncio.sleep(0.5)
+        prefs = await sw.evaluate("chrome.storage.local.get('readerBuddyPrefs').then(r => r.readerBuddyPrefs || {})")
+        print(ok(prefs.get('volume') == 0.6 and prefs.get('speed') == 1.5 and prefs.get('theme') == 'dark'),
+              f'the player saving its volume keeps the Settings changes (volume {prefs.get("volume")}, speed {prefs.get("speed")}, theme {prefs.get("theme")})')
+        print(ok(not errors), f'no page errors {errors[:2]}')
+    finally:
+        await ctx.close()
+
 async def main():
     be_python = sys.argv[1] if len(sys.argv) > 1 else sys.executable
     site = subprocess.Popen([sys.executable, '-m', 'http.server', '8123', '-d', HERE], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -329,6 +353,7 @@ async def main():
                 await typing_with_player_open(p, ext)
                 await switched_off(p, ext)
                 await pause_after_generation(p, ext)
+                await settings_reach_open_pages(p, ext)
     finally:
         site.terminate()
 if __name__ == '__main__':

@@ -304,39 +304,24 @@ function setupWidgetEventListeners() {
   // Speed slider
   floatingWidget.querySelector('.speed-slider')?.addEventListener('input', (e) => {
     syncRangeStyle(e.target);
-    const newSpeed = parseFloat(e.target.value);
-    if (newSpeed === currentSpeed) return;
-    currentSpeed = newSpeed;
-    userPreferences.speed = currentSpeed;
-    const speedValue = floatingWidget.querySelector('.speed-value');
-    if (speedValue) speedValue.textContent = `${currentSpeed}x`;
-    restartAtNewSpeed();   // from the current sentence, also after generation has ended
-    savePreferences();
+    applySpeed(parseFloat(e.target.value));
   });
 
   // Volume icon — mute / unmute toggle
   let volumeBeforeMute = currentVolume;
-  const volSlider = floatingWidget.querySelector('.volume-slider-compact');
   floatingWidget.querySelector('.volume-icon')?.addEventListener('click', () => {
     if (currentVolume > 0) {
       volumeBeforeMute = currentVolume;
-      currentVolume = 0;
+      applyVolume(0);
     } else {
-      currentVolume = volumeBeforeMute || 1;
+      applyVolume(volumeBeforeMute || 1);
     }
-    if (volSlider) { volSlider.value = currentVolume; syncRangeStyle(volSlider); }
-    userPreferences.volume = currentVolume;
-    if (streamingPlayer) streamingPlayer.setVolume(currentVolume);   // also after generation has ended
-    savePreferences();
   });
 
   // Volume slider (compact, always-visible one)
-  volSlider?.addEventListener('input', (e) => {
+  floatingWidget.querySelector('.volume-slider-compact')?.addEventListener('input', (e) => {
     syncRangeStyle(e.target);
-    currentVolume = parseFloat(e.target.value);
-    userPreferences.volume = currentVolume;
-    if (streamingPlayer) streamingPlayer.setVolume(currentVolume);   // also after generation has ended
-    savePreferences();
+    applyVolume(parseFloat(e.target.value));
   });
 
   // Model selector: one engine at a time; its voices fill the Voice list
@@ -353,34 +338,16 @@ function setupWidgetEventListeners() {
   });
 
   // Voice selector
-  floatingWidget.querySelector('#voice-select')?.addEventListener('change', (e) => {
-    setCurrentVoice(e.target.value);
-    restartWithNewSettings('Switching voice...');
-  });
+  floatingWidget.querySelector('#voice-select')?.addEventListener('change', (e) => applyVoice(e.target.value));
 
   // Keep reading after the selection
-  floatingWidget.querySelector('#continue-toggle')?.addEventListener('change', (e) => {
-    userPreferences.continueAfterSelection = e.target.checked;
-    savePreferences();
-  });
+  floatingWidget.querySelector('#continue-toggle')?.addEventListener('change', (e) => applyContinue(e.target.checked));
 
   // Crossfading toggle
-  floatingWidget.querySelector('#crossfading-toggle')?.addEventListener('change', (e) => {
-    userPreferences.crossfadingEnabled = e.target.checked;
-    if (streamingPlayer?.setCrossfadingEnabled) {
-      streamingPlayer.setCrossfadingEnabled(userPreferences.crossfadingEnabled);
-    }
-    savePreferences();
-  });
+  floatingWidget.querySelector('#crossfading-toggle')?.addEventListener('change', (e) => applyCrossfading(e.target.checked));
 
   // Initial delay selector
-  floatingWidget.querySelector('#initial-delay-select')?.addEventListener('change', (e) => {
-    userPreferences.initialPlaybackDelay = parseInt(e.target.value);
-    if (streamingPlayer?.setInitialDelay) {
-      streamingPlayer.setInitialDelay(userPreferences.initialPlaybackDelay);
-    }
-    savePreferences();
-  });
+  floatingWidget.querySelector('#initial-delay-select')?.addEventListener('change', (e) => applyStartDelay(parseInt(e.target.value)));
 
   // Clear cache button
   floatingWidget.querySelector('#clear-cache-btn')?.addEventListener('click', async () => {
@@ -695,12 +662,76 @@ async function updateCacheSize() {
 
 let widgetVoices = null; // server's voice list (null until it answers)
 
-function setCurrentVoice(voiceId) {
+function setCurrentVoice(voiceId, { save = true } = {}) {
   currentVoice = voiceId;
   userPreferences.voice = voiceId;
   const engine = ReaderBuddyVoices.engineOf(voiceId);
   userPreferences.voicePerEngine = { ...(userPreferences.voicePerEngine || {}), [engine]: voiceId };
-  savePreferences();
+  if (save) savePreferences({ voice: voiceId, voicePerEngine: userPreferences.voicePerEngine });
+}
+
+// ---- Applying a setting ----
+// One way to change each setting, whether it comes from the player's own
+// controls or from the Settings page (content.js, applyStoredPreferences):
+// the value, the open player's controls, and the audio now playing all follow
+// it. Speed and voice carry on from the current sentence. `save: false` is
+// for changes that came from storage, which are saved already.
+
+function applySpeed(speed, { save = true } = {}) {
+  if (!(speed > 0) || speed === currentSpeed) return;
+  currentSpeed = speed;
+  userPreferences.speed = speed;
+  const slider = floatingWidget?.querySelector('.speed-slider');
+  if (slider && parseFloat(slider.value) !== speed) { slider.value = String(speed); syncRangeStyle(slider); }
+  const label = floatingWidget?.querySelector('.speed-value');
+  if (label) label.textContent = `${speed}x`;
+  restartAtNewSpeed();   // from the current sentence, also after generation has ended
+  if (save) savePreferences({ speed });
+}
+
+function applyVolume(volume, { save = true } = {}) {
+  if (!(volume >= 0)) return;
+  currentVolume = volume;
+  userPreferences.volume = volume;
+  const slider = floatingWidget?.querySelector('.volume-slider-compact');
+  if (slider && parseFloat(slider.value) !== volume) { slider.value = String(volume); syncRangeStyle(slider); }
+  if (streamingPlayer) streamingPlayer.setVolume(volume);   // also after generation has ended
+  if (save) savePreferences({ volume });
+}
+
+function applyVoice(voiceId, { save = true } = {}) {
+  if (!voiceId || voiceId === currentVoice) return;
+  setCurrentVoice(voiceId, { save });
+  refreshVoiceControls(widgetVoices);
+  restartWithNewSettings('Switching voice...');
+}
+
+function applyTheme() {
+  if (floatingWidget) floatingWidget.setAttribute('data-theme', getTheme());
+}
+
+function applyContinue(on, { save = true } = {}) {
+  userPreferences.continueAfterSelection = !!on;
+  const box = floatingWidget?.querySelector('#continue-toggle');
+  if (box) box.checked = !!on;
+  if (save) savePreferences({ continueAfterSelection: !!on });
+}
+
+function applyCrossfading(on, { save = true } = {}) {
+  userPreferences.crossfadingEnabled = !!on;
+  const box = floatingWidget?.querySelector('#crossfading-toggle');
+  if (box) box.checked = !!on;
+  streamingPlayer?.setCrossfadingEnabled?.(!!on);
+  if (save) savePreferences({ crossfadingEnabled: !!on });
+}
+
+function applyStartDelay(ms, { save = true } = {}) {
+  if (!(ms >= 0)) return;
+  userPreferences.initialPlaybackDelay = ms;
+  const select = floatingWidget?.querySelector('#initial-delay-select');
+  if (select) select.value = String(ms);
+  streamingPlayer?.setInitialDelay?.(ms);
+  if (save) savePreferences({ initialPlaybackDelay: ms });
 }
 
 // Fill the Model and Voice dropdowns. Only the current model's voices are

@@ -66,11 +66,45 @@ async function loadPreferences() {
   }
 }
 
-async function savePreferences() {
+// Save only what changed (`patch`), merged into the stored copy. Writing the
+// whole of this page's copy would undo changes made meanwhile in Settings or
+// in another tab (audit F3).
+const ownPreferenceWrites = [];   // [key, JSON value] this page saved, until storage echoes them back
+
+async function savePreferences(patch) {
+  if (!patch || !Object.keys(patch).length) return;
   try {
-    await chrome.storage.local.set({ readerBuddyPrefs: userPreferences });
+    for (const [key, value] of Object.entries(patch)) ownPreferenceWrites.push([key, JSON.stringify(value)]);
+    if (ownPreferenceWrites.length > 50) ownPreferenceWrites.splice(0, ownPreferenceWrites.length - 50);
+    const { readerBuddyPrefs: stored } = await chrome.storage.local.get(['readerBuddyPrefs']);
+    await chrome.storage.local.set({ readerBuddyPrefs: { ...ReaderBuddyPrefs.migrate(stored || {}), ...patch } });
   } catch (error) {
     console.error('[Reader Buddy] Failed to save preferences:', error);
+  }
+}
+
+// A preferences change in storage: from Settings, another tab, or this page.
+// Apply what changed, right away, as if it were changed in this player.
+// This page's own saves are skipped as they echo back, so dragging a slider
+// doesn't jump back to a value it passed a moment ago.
+function applyStoredPreferences(oldValue, newValue) {
+  const next = ReaderBuddyPrefs.migrate(newValue || {});
+  const old = oldValue ? ReaderBuddyPrefs.migrate(oldValue) : {};
+  for (const key of Object.keys(next)) {
+    const json = JSON.stringify(next[key]);
+    if (json === JSON.stringify(old[key])) continue;
+    const own = ownPreferenceWrites.findIndex(([k, v]) => k === key && v === json);
+    if (own !== -1) { ownPreferenceWrites.splice(own, 1); continue; }
+    switch (key) {
+      case 'speed':                  applySpeed(next.speed, { save: false }); break;
+      case 'volume':                 applyVolume(next.volume, { save: false }); break;
+      case 'voice':                  applyVoice(next.voice, { save: false }); break;
+      case 'continueAfterSelection': applyContinue(next.continueAfterSelection, { save: false }); break;
+      case 'crossfadingEnabled':     applyCrossfading(next.crossfadingEnabled, { save: false }); break;
+      case 'initialPlaybackDelay':   applyStartDelay(next.initialPlaybackDelay, { save: false }); break;
+      case 'theme':                  userPreferences.theme = next.theme; applyTheme(); break;
+      default:                       userPreferences[key] = next[key];   // position, voicePerEngine, …
+    }
   }
 }
 
@@ -101,7 +135,7 @@ function stopDragging() {
     floatingWidget.style.transition = '';
     if (draggedPosition) {
       userPreferences.position = draggedPosition;
-      savePreferences();
+      savePreferences({ position: draggedPosition });
     }
   }
   draggedPosition = null;
@@ -350,7 +384,9 @@ window.addEventListener('popstate', onNavigationChange);
 window.addEventListener('hashchange', onNavigationChange);
 
 // React to preference changes from the popup or options page without a page reload
-chrome.storage.onChanged.addListener((changes) => {
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area && area !== 'local') return;
+  if (changes.readerBuddyPrefs) applyStoredPreferences(changes.readerBuddyPrefs.oldValue, changes.readerBuddyPrefs.newValue);
   if (changes.readerBuddyEnabled) {
     extensionEnabled = changes.readerBuddyEnabled.newValue !== false;
     if (!extensionEnabled && floatingWidget) {

@@ -26,8 +26,9 @@ The user asked for a full audit: every feature working, no dead points. Agreed: 
 - [x] The user chose to fix all of them (2026-12-08). Decisions: F5 adds the `scripting` permission and removes `activeTab`; F2 keeps reading in background tabs; F3 applies Settings changes right away. Plan: `~/.claude/plans/i-want-you-to-golden-hummingbird-…md`.
 - **Fixes, stacked branches:**
   - [x] **1. `fix/pause` (F1, F6, F8).** `isStreamingMode` is renamed `isGenerating` and means only "the voice is still producing". Pause, resume and volume act on the player whenever it has audio. The dead non-streaming path (`'audio'`, `playAudio`, `currentAudio`) is removed. Tests: `player-controls.test.mjs` (10 checks; the old code fails 9), `extension.test.py` part 7.
-  - [ ] **2. `fix/background-tab` (F2).** IN PROGRESS. Next action: replace the `visibilitychange` stop in `content.js` with `pagehide`, and re-sync the highlight on return.
-  - [ ] 3. `fix/settings-sync` (F3) · 4. `fix/inject-on-demand` (F5, permissions; ask the user about the "!" badge for unreadable pages first) · 5. `fix/audit-small` (F4, F7, F9) · 6. finish (delete `audit.test.py`, mark the audit doc, `test:release`).
+  - [x] **2. `fix/background-tab` (F2).** `content.js` stops on `pagehide` instead of `visibilitychange`, so a read carries on in a background tab or a minimised window. No re-sync was needed: `word-sync.js` reads the player's real position every frame. Test: `page-lifecycle.test.mjs` (3 checks; the old code fails 2). The shared jsdom setup moved to `tests/extension/content-harness.mjs`. Headless Chromium never hides a tab (tried a new active tab and minimising), so the real-browser check is manual: the user switches tabs mid-read.
+  - [ ] **3. `fix/settings-sync` (F3).** IN PROGRESS. Next action: pull the player's setting handlers into `apply*` functions; listen for `readerBuddyPrefs`; save only the changed keys.
+  - [ ] 4. `fix/inject-on-demand` (F5, permissions; ask the user about the "!" badge for unreadable pages first) · 5. `fix/audit-small` (F4, F7, F9) · 6. finish (delete `audit.test.py`, mark the audit doc, `test:release`).
 
 ## Popup, on/off switch, lighter paper (2026-12-08, branch `feat/popup-and-switch`)
 

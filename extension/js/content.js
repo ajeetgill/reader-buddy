@@ -241,13 +241,15 @@ document.addEventListener('click', (e) => {
 // shadow-DOM fields) while the player was open. The player's own shortcuts
 // (widget-ui.js, handleWidgetKeyboard) work when it has focus.
 
-// Stop audio when page is hidden (replaces blocked 'unload' in MV3)
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') {
-    stopAudio();
-    removeFloatingWidget();
-    cleanupAllSystems();
-  }
+// Stop when the page goes away (closed, navigated, or into the back-forward
+// cache). Not on visibilitychange: that also fires when you switch tabs or
+// minimise the window, and reading carries on then (audit F2). The highlight
+// catches up on return by itself: word-sync.js reads the player's real
+// position on every animation frame.
+window.addEventListener('pagehide', () => {
+  stopAudio();
+  removeFloatingWidget();
+  cleanupAllSystems();
 });
 
 // On Reader Buddy's own reader page (reader.html), messages come through the

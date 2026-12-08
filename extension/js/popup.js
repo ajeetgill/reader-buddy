@@ -28,15 +28,27 @@ function sendToTab(tab, message, callback) {
 
 document.addEventListener('DOMContentLoaded', async () => {
   const statusDiv    = document.getElementById('status');
-  const readButton   = document.getElementById('read-selection');
-  const pageButton   = document.getElementById('read-page');
+  const readButton   = document.getElementById('read');
   const fileButton   = document.getElementById('open-file');
-  const stopButton   = document.getElementById('stop-reading');
   const enableToggle = document.getElementById('enabled-toggle');
   const optionsLink  = document.getElementById('open-options');
 
   const { readerBuddyEnabled } = await chrome.storage.local.get(['readerBuddyEnabled']);
   enableToggle.checked = readerBuddyEnabled !== false;
+
+  const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+
+  // One Read button: the selected text if there is some, otherwise the page
+  let hasSelection = false;
+  function labelReadButton() {
+    readButton.textContent = hasSelection ? 'Read selected text' : 'Read this page';
+  }
+  if (activeTab) {
+    sendToTab(activeTab, { action: 'getSelectedText' }, (response) => {
+      hasSelection = !!(response && response.text);
+      labelReadButton();
+    });
+  }
 
   // What the voice backend says about itself, as [text, usable]
   function describe(response) {
@@ -56,42 +68,59 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   let statusTimer = null;
   async function refreshStatus() {
+    clearTimeout(statusTimer);
+    if (!enableToggle.checked) {
+      statusDiv.textContent = 'Switched off';
+      statusDiv.className = 'status off';
+      readButton.disabled = true;
+      fileButton.disabled = true;
+      return;
+    }
+    fileButton.disabled = false;
     let response = null;
     try { response = await chrome.runtime.sendMessage({ action: 'checkBackend' }); } catch {}
+    if (!enableToggle.checked) return refreshStatus();
     const [text, usable] = describe(response);
     statusDiv.textContent = text;
     statusDiv.className = `status ${usable ? 'ok' : 'error'}`;
     readButton.disabled = !usable;
-    pageButton.disabled = !usable;
     // Keep the start-up status current while the popup is open
     const busy = response && response.engine && response.engine.state === 'starting';
-    clearTimeout(statusTimer);
     statusTimer = setTimeout(refreshStatus, busy ? 700 : 4000);
   }
   await refreshStatus();
 
-  pageButton.addEventListener('click', async () => {
-    try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (!tab) return;
-      if (isReaderTab(tab)) {
-        sendToTab(tab, { action: 'readPage' });
-        window.close();
-        return;
-      }
-      chrome.tabs.sendMessage(tab.id, { action: 'readPage' }, () => {
-        // No content script here (e.g. a PDF opened from your computer): open
-        // PDFs in the reader page directly
-        if (chrome.runtime.lastError) {
-          if (/\.pdf($|[?#])/i.test(tab.url || '')) {
-            chrome.runtime.sendMessage({ action: 'openReader', url: tab.url, tabId: tab.id }, () => void chrome.runtime.lastError);
-          } else {
-            sendToReader(tab, { action: 'readPage' }); // reader tab with a hidden address
-          }
+  function readPage(tab) {
+    if (isReaderTab(tab)) {
+      sendToTab(tab, { action: 'readPage' });
+      window.close();
+      return;
+    }
+    chrome.tabs.sendMessage(tab.id, { action: 'readPage' }, () => {
+      // No content script here (e.g. a PDF opened from your computer): open
+      // PDFs in the reader page directly
+      if (chrome.runtime.lastError) {
+        if (/\.pdf($|[?#])/i.test(tab.url || '')) {
+          chrome.runtime.sendMessage({ action: 'openReader', url: tab.url, tabId: tab.id }, () => void chrome.runtime.lastError);
+        } else {
+          sendToReader(tab, { action: 'readPage' }); // reader tab with a hidden address
         }
+      }
+      window.close();
+    });
+  }
+
+  readButton.addEventListener('click', () => {
+    if (!activeTab) return;
+    // Check again: the selection may have changed since the popup opened
+    sendToTab(activeTab, { action: 'getSelectedText' }, (response) => {
+      if (response && response.text) {
+        sendToTab(activeTab, { action: 'readSelectedText' });
         window.close();
-      });
-    } catch { window.close(); }
+      } else {
+        readPage(activeTab);
+      }
+    });
   });
 
   fileButton.addEventListener('click', () => {
@@ -101,30 +130,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   enableToggle.addEventListener('change', async () => {
     await chrome.storage.local.set({ readerBuddyEnabled: enableToggle.checked });
-  });
-
-  readButton.addEventListener('click', async () => {
-    try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (!tab) return;
-      sendToTab(tab, { action: 'getSelectedText' }, (response) => {
-        if (chrome.runtime.lastError || !response?.text) {
-          statusDiv.textContent = 'No text selected';
-          statusDiv.className = 'status error';
-          return;
-        }
-        sendToTab(tab, { action: 'readSelectedText' });
-        window.close();
-      });
-    } catch { /* tab query failed */ }
-  });
-
-  stopButton.addEventListener('click', async () => {
-    try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (tab) sendToTab(tab, { action: 'stopAudio' });
-    } catch { /* tab query failed */ }
-    window.close();
+    refreshStatus();
   });
 
   optionsLink.addEventListener('click', (e) => {

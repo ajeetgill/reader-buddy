@@ -7,6 +7,9 @@
 #  4. selection, dragging, resizing, and settings keep the player in view
 #  5. with the player open, spaces typed into the page reach it (editors,
 #     web-component text boxes) and don't toggle playback
+#  6. the on/off switch: off stops the read, unloads the voice, refuses new
+#     reads (page and reader page), and the popup says so; Settings → Theme
+#     applies to the extension's own pages
 # Needs: pip install playwright && playwright install chromium
 # Ports 8000, 8001 and 8123 must be free (stop your own server first).
 import asyncio, os, shutil, subprocess, sys, tempfile
@@ -223,6 +226,61 @@ async def typing_with_player_open(p, ext):
     finally:
         await ctx.close()
 
+async def switched_off(p, ext):
+    ctx, sw, page, errors = await launch(p, ext)
+    try:
+        ext_id = sw.url.split('/')[2]
+        await sw.evaluate("""async () => {
+            const deadline = Date.now() + 12000;
+            while (browserBackend.engineStatus().state !== 'ready' && Date.now() < deadline)
+                await new Promise(resolve => setTimeout(resolve, 100));
+        }""")
+        await select_paragraph(page); await press_play(sw)
+        await page.wait_for_function("[...document.querySelectorAll('.rb-word-box')].some(b => b.offsetWidth > 0)", timeout=10000)
+        await sw.evaluate("chrome.storage.local.set({ readerBuddyEnabled: false })"); await asyncio.sleep(0.8)
+        player = await page.evaluate("!!document.querySelector('.reader-buddy-widget')")
+        docs = await sw.evaluate("chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] }).then(c => c.length)")
+        badge = await sw.evaluate("chrome.action.getBadgeText({})")
+        print(ok(not player and docs == 0 and badge == 'OFF'),
+              f'switching off closes the player, unloads the voice and marks the icon (player {player}, engine documents {docs}, badge {badge!r})')
+        # A read reaching the service worker anyway (e.g. from a page that missed the change) is refused
+        refused = await sw.evaluate("""new Promise(resolve => {
+            const tabs = chrome.tabs.query({ active: true });
+            tabs.then(([tab]) => {
+                const before = pendingRequests.size;
+                startReadRequest({ action: 'readText', requestId: 'off-test', text: 'Hello.' }, { tab });
+                setTimeout(() => resolve(pendingRequests.size === before && browserBackend.engineStatus().state === 'idle'), 300);
+            });
+        })""")
+        print(ok(refused), 'switched off: the service worker refuses a read and keeps the voice unloaded')
+        await select_paragraph(page)
+        print(ok(not await page.evaluate("!!document.querySelector('.reader-buddy-widget')")), 'switched off: selecting text opens no player')
+        reader = await ctx.new_page()
+        await reader.goto(f'chrome-extension://{ext_id}/reader.html'); await asyncio.sleep(0.5)
+        await reader.evaluate("(b => { b.disabled = false; b.click(); })(document.getElementById('play-doc'))"); await asyncio.sleep(0.5)
+        r_player = await reader.evaluate("!!document.querySelector('.reader-buddy-widget')")
+        r_notice = await reader.evaluate("(document.querySelector('.reader-buddy-error') || {}).textContent || ''")
+        print(ok(not r_player and 'switched off' in r_notice), f'switched off: the reader page refuses to read and says why ({r_notice.strip()[:60]!r})')
+        await reader.close()
+        popup = await ctx.new_page()
+        await popup.goto(f'chrome-extension://{ext_id}/popup.html'); await asyncio.sleep(0.6)
+        state = await popup.evaluate("""({ status: document.getElementById('status').textContent,
+            read: document.getElementById('read').disabled, stop: !!document.getElementById('stop-reading'),
+            selection: !!document.getElementById('read-selection') })""")
+        print(ok(state['status'] == 'Switched off' and state['read'] and not state['stop'] and not state['selection']),
+              f'popup: one Read button, no Stop, disabled while off {state}')
+        await popup.locator('.toggle').click(); await asyncio.sleep(0.6)
+        state = await popup.evaluate("({ status: document.getElementById('status').textContent, read: document.getElementById('read').disabled })")
+        badge = await sw.evaluate("chrome.action.getBadgeText({})")
+        print(ok(state['status'] != 'Switched off' and not state['read'] and badge == ''), f'popup: switching on again enables Read {state}')
+        await sw.evaluate("chrome.storage.local.get('readerBuddyPrefs').then(({ readerBuddyPrefs: p }) => chrome.storage.local.set({ readerBuddyPrefs: { ...(p || {}), theme: 'dark' } }))")
+        await popup.emulate_media(color_scheme='light'); await asyncio.sleep(0.4)
+        bg = await popup.evaluate("getComputedStyle(document.body).backgroundColor")
+        print(ok(bg == 'rgb(23, 29, 25)'), f'Settings → Theme: Dark applies to the popup even on a light system ({bg})')
+        await popup.close()
+    finally:
+        await ctx.close()
+
 async def main():
     be_python = sys.argv[1] if len(sys.argv) > 1 else sys.executable
     site = subprocess.Popen([sys.executable, '-m', 'http.server', '8123', '-d', HERE], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -238,6 +296,7 @@ async def main():
                 await built_in_voice(p, ext)
                 await player_position(p, ext)
                 await typing_with_player_open(p, ext)
+                await switched_off(p, ext)
     finally:
         site.terminate()
 if __name__ == '__main__':

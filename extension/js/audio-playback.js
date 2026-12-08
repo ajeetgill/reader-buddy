@@ -59,7 +59,15 @@ let pendingArticleRead = null;   // { range, skip } for the next playSelectedTex
 
 // Read from a point on the page to the end of its article, or the whole
 // article when no point is given
+// The toolbar switch (content.js) is off: say so instead of reading
+function refuseWhileOff() {
+  if (typeof extensionEnabled === 'undefined' || extensionEnabled) return false;
+  showError('Reader Buddy is switched off. Turn it on from its toolbar button.');
+  return true;
+}
+
 async function startArticleRead(fromNode = null, fromOffset = 0) {
+  if (refuseWhileOff()) return;
   if (!window.ArticleFinder || !window.WordSync) return;
   const root = fromNode ? ArticleFinder.rootFor(fromNode) : ArticleFinder.findRoot();
   const skip = ArticleFinder.makeSkip(root);
@@ -626,6 +634,7 @@ function prepareWordSync(skip = null) {
 // `resume` ({ text, range }) reads only part of the selection — used to carry
 // on from the current sentence after a speed change.
 async function playSelectedText(resume = null) {
+  if (refuseWhileOff()) return;
   // textToRead null = take the text from the page range (article reads), so
   // what's spoken matches what's highlighted, minus skipped parts
   let textToRead = null;

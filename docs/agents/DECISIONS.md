@@ -223,3 +223,15 @@ Template:
   - Speed 1x is unchanged; `npm run test:voice` passes at 1.00x of the baseline.
   - `AUDIO_CACHE_VERSION` is 3 (I2).
 - **Revisit when:** the user prefers the model's own fast delivery (raise the limit), or a model that handles speed without clipping. The local server's Kokoro probably has the same clipping at high speeds; it isn't changed here.
+
+## D-013: The on/off switch turns everything off, and the popup has one Read button
+<a id="d-013"></a>
+- **Date:** 2026-12-08 · **Status:** accepted (the user asked for both: "make sure it works not just a ui button turn off"; "collapse them to 1")
+- **Context:** The audit found the switch only hid the player and stopped looking for the server. The built-in voice stayed loaded (about 330 MB of memory and GPU), reads already sent kept generating, the reader page's Play still read, replays from the cache played, the right-click items stayed, and the popup's buttons stayed live with nothing saying it was off.
+- **Decision:**
+  - Off: the service worker cancels every read, unloads the built-in voice (closes the offscreen document), refuses new `readText` with a `readFailed` that says why, hides the right-click items and badges the icon OFF (`setOnOff` in `background_streaming.js`). Reads that arrive before the stored switch is read wait for it.
+  - Pages: `refuseWhileOff()` in `audio-playback.js` guards `startArticleRead` and `playSelectedText` (covers cache replays and the reader page); `content.js` already closes the player.
+  - Popup: one **Read** button (the selection if there is one, otherwise the page); Stop is gone (the player has its own). While off it says "Switched off" and Read is disabled.
+  - Settings → Theme now also applies to the popup, Settings and reader page (`page-theme.js` sets `<html data-theme>`; `theme.css` follows it).
+- **Tests:** `background-routing.test.js` (cancel, refuse, badge, menus), `backend-selection.test.js` (unload), `extension.test.py` part 6 (real Chromium).
+- **Revisit when:** the user wants a separate "pause on this site" rather than a global off.

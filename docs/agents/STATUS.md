@@ -2,7 +2,7 @@
 
 > **Update this file at the start and end of every work session** (see AGENTS.md). Keep it short and current. Move finished detail to git history and settled questions to DECISIONS.md.
 
-- **Last updated:** 2026-12-03 · Claude Code · branch `main` (everything below is merged and pushed: `89cbce8..eb2ae79`)
+- **Last updated:** 2026-12-08 · Claude Code · branch `feat/popup-and-switch` (from `main`, not merged)
 - **Current goal (second round, the user's feedback of 2026-11-28):**
   - Fix the replay-cache error.
   - Remove the system-voice fallback: the user doesn't want it.
@@ -15,6 +15,16 @@
   - Those branches are now merged and can be deleted.
   - `wip/codex-2026-11-26` keeps Codex's original snapshot for reference.
   - Start new work on a branch from `main`.
+
+## Popup, on/off switch, lighter paper (2026-12-08, branch `feat/popup-and-switch`)
+
+User feedback: the beige should be lighter, to sit with a white page; is there a dark mode; the popup's Stop is useless; "Read this page" and "Read selected text" should be one button; audit the on/off switch so it really turns things off.
+- [x] **Lighter paper:** `--rb-paper` #F5F4EE → #FAF9F5, `--rb-paper-2` → #F1F0EA, `-3` → #E7E6DD, desk and rule to match (`theme.css`, `content.css`). Dark colours unchanged.
+- [x] **Dark mode** already existed (Settings → Theme) but only for the player. It now applies to the popup, Settings and reader page too (`js/page-theme.js`).
+- [x] **Popup:** one **Read** button (selection if any, otherwise the page; its label says which), Stop removed.
+- [x] **On/off switch audit and fix** (D-013): it now cancels reads, unloads the voice, refuses new reads (service worker and page), hides the right-click items, badges the icon OFF, and the popup says "Switched off".
+- [x] Tests: fast tests pass; `npm run test:browser` 33 files, 322 checks, 0 failed (`extension.test.py` part 6 is new, 7 checks). On the old code the 5 new Node checks fail and `extension.test.py` stops at part 6.
+- [ ] **Next action:** the user reloads the extension and checks: the paper colour, the popup's Read button, switching off mid-read, Settings → Theme → Dark. Then merge into `main` (with the user's OK).
 
 ## E-ink restyle (2026-12-02, branch `feat/eink-ui`)
 
@@ -149,6 +159,7 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 
 ## Last verification
 
+- 2026-12-08, popup and switch: `npm test` all pass; `npm run test:browser`: 33 files, 322 checks, 0 failed, 0 skipped. Voice test not run: nothing in the engine changed.
 - 2026-12-03, Settings and reader pages restyled, after the fast-speech fix: `npm run test:browser`: 33 files, 310 checks, 0 failed, 0 skipped. `npm run test:voice`: 13 checks.
 - 2026-12-02, Bottle Green, Playfair Display and the Bluetooth keep-alive: `npm run test:browser`: 32 files, 292 checks, 0 failed, 0 skipped.
 - 2026-12-02, space-key fix: `cd tests && READER_BUDDY_BROWSER_PYTHON=~/.venvs/rb-tests/bin/python npm run test:browser`: 30 files, 274 checks, 0 failed, 0 skipped (`extension.test.py`: 23 checks, 4 of them new). Playwright 1.65.1 and its Chromium are now installed in `~/.venvs/rb-tests`. The voice test wasn't run: nothing in the engine changed.

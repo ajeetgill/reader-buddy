@@ -15,18 +15,18 @@
 :root {
   --rb-wordmark: 'RB Wordmark', 'Playfair Display', Didot, 'Bodoni 72', Georgia, serif;
   --rb-font: 'Iowan Old Style', 'Charter', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
-  --rb-paper: #F5F4EE;
-  --rb-paper-2: #EBEAE2;
-  --rb-paper-3: #E0DFD5;
-  --rb-desk: #E9E8E0;
+  --rb-paper: #FAF9F5;
+  --rb-paper-2: #F1F0EA;
+  --rb-paper-3: #E7E6DD;
+  --rb-desk: #F0EFE8;
   --rb-ink: #1D2520;
   --rb-ink-soft: #56605A;
-  --rb-rule: #DCDAD0;
+  --rb-rule: #E3E1D8;
   --rb-edge: #C2BFB1;
   --rb-control-edge: #7D8479;
   --rb-accent: #2C4A3A;
   --rb-accent-hover: #213A2D;
-  --rb-on-accent: #F5F4EE;
+  --rb-on-accent: #FAF9F5;
   --rb-band: #2C4A3A;
   --rb-wash: rgba(44, 74, 58, 0.09);
   --rb-error: #8E2F25;
@@ -34,8 +34,10 @@
   color-scheme: light dark;
 }
 
+/* Dark: Settings → Theme says Dark, or says Auto and the system is dark.
+   page-theme.js puts the setting on <html data-theme>. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --rb-paper: #171D19;
     --rb-paper-2: #1F2722;
     --rb-paper-3: #28322C;
@@ -54,3 +56,25 @@
     --rb-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
   }
 }
+
+:root[data-theme="dark"] {
+  --rb-paper: #171D19;
+  --rb-paper-2: #1F2722;
+  --rb-paper-3: #28322C;
+  --rb-desk: #111612;
+  --rb-ink: #E4E9E2;
+  --rb-ink-soft: #9FAAA2;
+  --rb-rule: #2C3630;
+  --rb-edge: #3A463F;
+  --rb-control-edge: #76837A;
+  --rb-accent: #8FC0A2;
+  --rb-accent-hover: #A6CFB6;
+  --rb-on-accent: #171D19;
+  --rb-band: #3F6E55;
+  --rb-wash: rgba(143, 192, 162, 0.14);
+  --rb-error: #E9A79C;
+  --rb-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }

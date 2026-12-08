@@ -159,15 +159,47 @@ function applyEngineLocation(value) {
   else serverBackend.restart();
 }
 
+// Off means off, not only a hidden player: no reads are accepted, reads in
+// progress are cancelled, the built-in voice is unloaded (freeing its memory),
+// the server isn't looked for, the right-click items are hidden, and the
+// toolbar icon says OFF. Pages stop and close their player themselves.
+let onOffKnown = false;          // false until the stored switch has been read
+const onOffReady = [];           // reads that arrived before that
+
+function showOnOff() {
+  chrome.action?.setBadgeText?.({ text: extensionOn ? '' : 'OFF' })?.catch?.(() => {});
+  chrome.action?.setBadgeBackgroundColor?.({ color: '#56605A' })?.catch?.(() => {});
+  for (const id of ['reader-buddy-read', 'reader-buddy-read-from-here', 'reader-buddy-read-page']) {
+    chrome.contextMenus.update?.(id, { visible: extensionOn }, () => void chrome.runtime.lastError);
+  }
+}
+
+function switchOff() {
+  const tabs = new Set([...pendingRequests.values(), ...streamingSessions.values()].map(r => r.tabId));
+  tabs.forEach(tabId => cancelTabRequests(tabId));
+  pendingRequests.clear();
+  streamingSessions.clear();
+  browserBackend.unload().catch(() => {});
+}
+
+function setOnOff(on) {
+  const wasOn = extensionOn;
+  extensionOn = on;
+  onOffKnown = true;
+  onOffReady.splice(0).forEach(run => run());
+  showOnOff();
+  if (wasOn && !on) switchOff();
+}
+
 chrome.storage.local.get(['readerBuddyEnabled', 'engineLocation']).then(({ readerBuddyEnabled, engineLocation: saved }) => {
-  extensionOn = readerBuddyEnabled !== false;
+  setOnOff(readerBuddyEnabled !== false);
   applyEngineLocation(saved);   // starts looking for the server, unless the setting says not to
-}).catch(() => applyEngineLocation('auto'));
+}).catch(() => { setOnOff(true); applyEngineLocation('auto'); });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   if (changes.engineLocation) applyEngineLocation(changes.engineLocation.newValue);
   if (changes.readerBuddyEnabled) {
-    extensionOn = changes.readerBuddyEnabled.newValue !== false;
+    setOnOff(changes.readerBuddyEnabled.newValue !== false);
     if (extensionOn && engineLocation !== 'browser') serverBackend.restart();
     else serverBackend.stop();
   }
@@ -381,6 +413,29 @@ function cancelTabRequests(tabId, onlyRequestId) {
   }
 }
 
+// A read request from a page (or the reader page). Refused while switched off.
+function startReadRequest(request, sender) {
+  const tabId = sender.tab.id;
+  const requestId = request.requestId || `${tabId}_${Date.now()}`;
+  if (!extensionOn) {
+    sendToTab(tabId, { action: 'readFailed', requestId,
+      message: 'Reader Buddy is switched off. Turn it on from its toolbar button.' })?.catch?.(() => {});
+    return;
+  }
+  cancelTabRequests(tabId);
+  const read = { tabId, backend: activeBackend() };
+  pendingRequests.set(requestId, read);
+
+  const dispatch = () => {
+    if (pendingRequests.get(requestId) !== read) return;
+    startRead(request, requestId, read);
+  };
+  // Give install/reload preparation first access to the engine. Automatic
+  // mode may also discover a local server before the read is dispatched.
+  if (read.backend === browserBackend && preparationTask) preparationTask.then(dispatch);
+  else dispatch();
+}
+
 // Listen for messages from content scripts
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   // Each read starts with a message from the page doing the reading, so the
@@ -395,20 +450,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return;
   } else if (request.action === 'readText') {
     if (!sender.tab) return;
-    const tabId = sender.tab.id;
-    const requestId = request.requestId || `${tabId}_${Date.now()}`;
-    cancelTabRequests(tabId);
-    const read = { tabId, backend: activeBackend() };
-    pendingRequests.set(requestId, read);
-
-    const dispatch = () => {
-      if (pendingRequests.get(requestId) !== read) return;
-      startRead(request, requestId, read);
-    };
-    // Give install/reload preparation first access to the engine. Automatic
-    // mode may also discover a local server before the read is dispatched.
-    if (read.backend === browserBackend && preparationTask) preparationTask.then(dispatch);
-    else dispatch();
+    if (!onOffKnown) { onOffReady.push(() => startReadRequest(request, sender)); return; }
+    startReadRequest(request, sender);
   } else if (request.action === 'getVoices') {
     // The backend's voice list (null if it can't say within a few seconds)
     activeBackend().getVoices().then(voices => sendResponse({ voices: voices || null }));
@@ -549,6 +592,7 @@ chrome.runtime.onInstalled.addListener((details) => {
       title: 'Read this page',
       contexts: ['page', 'link']
     });
+    if (onOffKnown) showOnOff();   // hidden while switched off
   });
 });
 

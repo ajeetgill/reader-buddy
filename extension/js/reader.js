@@ -97,6 +97,7 @@ async function openBuffer(name, mime, buffer, { autoplay = false } = {}, token =
 }
 
 function startReading() {
+  if (typeof refuseWhileOff === 'function' && refuseWhileOff()) return;
   if (typeof ensureWidget === 'function') ensureWidget();
   if (typeof startArticleRead === 'function') startArticleRead();
 }

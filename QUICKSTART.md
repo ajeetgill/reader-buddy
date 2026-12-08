@@ -15,7 +15,7 @@ The natural voice is built into the extension (about 331 MB), so there is nothin
 
 ## Things to try
 
-- **Read this page** in the toolbar popup reads a whole article, or a PDF open in Chrome. **Open a file…** reads a PDF, Word document or text file from your computer.
+- **Read** in the toolbar popup reads the text you've selected, or, with nothing selected, the whole article or a PDF open in Chrome. **Open a file…** reads a PDF, Word document or text file from your computer.
 - Change voice and speed in the widget. Speed changes carry on from the current sentence.
 - Space to play/pause, ↑/↓ for speed, Shift+←/→ to skip 5 seconds, Escape to close.
 

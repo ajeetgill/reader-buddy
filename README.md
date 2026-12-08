@@ -18,7 +18,7 @@ By default the extension uses the local server when it is running and the built-
 
 - **Reads any text you select** on a web page, from the floating widget, the right-click menu ("Read with Reader Buddy"), or the keyboard shortcut **Alt+Shift+R**.
 - **Reads whole articles without selecting**:
-  - **Read this page**: toolbar popup button, right-click menu, or **Alt+Shift+P**. Starts at the top of the article.
+  - **Read this page**: the toolbar popup's **Read** button (it reads the selected text if there is some, otherwise the page), the right-click menu, or **Alt+Shift+P**. Starts at the top of the article.
   - **Read from here**: right-click anywhere in the text, or **Alt (Option)+click** a word. Starts at that sentence and reads to the end of the article.
   - **Keep reading after the selection** (setting): a selection read carries on to the end of the article.
   - The article is found on the page itself, and menus, ads, share buttons, sidebars, image captions, citation numbers, related stories, comments and footers are skipped. Pages that aren't one long article (forums, feeds, product pages) may need a selection instead.
@@ -36,7 +36,8 @@ By default the extension uses the local server when it is running and the built-
 - **Seeking**: drag or click the progress bar, or use the skip buttons, to move within the audio generated so far.
 - **Volume, pause/resume, skip, stop**, with the server cancelling generation when you stop.
 - **Cache**: audio you've already listened to replays instantly (stored in the browser, up to 500 MB).
-- **Light/dark themes**, `prefers-reduced-motion` support, options page.
+- **Light/dark themes**: Settings → Theme (Auto, Light or Dark) applies to the player, the popup, Settings and the reader page. `prefers-reduced-motion` support.
+- **On/off switch** in the toolbar popup. Off means off: reading stops, the voice is unloaded from memory, the right-click items are hidden and the toolbar icon shows OFF.
 
 ### Limitations
 

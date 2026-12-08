@@ -3,7 +3,7 @@ const fs = require('fs'); const vm = require('vm');
 const EXT = require('path').join(__dirname, '../../extension/js/') + '';
 const READER = 'chrome-extension://abc/reader.html';
 let onStorage, fetchCalls = 0;
-const log = { tabs: [], runtime: [], updated: [], created: [] };
+const log = { tabs: [], runtime: [], updated: [], created: [], menus: {}, badge: null };
 let onMessage, onCommand, onMenu, onUpdated, onRemoved, socket;
 const ev = (set) => ({ addListener: set });
 const chrome = {
@@ -18,7 +18,9 @@ const chrome = {
   storage: { session: { get: () => Promise.resolve({}), set: () => Promise.resolve() },
     local: { get: () => Promise.resolve({}) }, onChanged: ev(f => onStorage = f) },
   commands: { onCommand: ev(f => onCommand = f) },
-  contextMenus: { onClicked: ev(f => onMenu = f), create() {}, removeAll(cb) { cb && cb(); } },
+  contextMenus: { onClicked: ev(f => onMenu = f), create() {}, removeAll(cb) { cb && cb(); },
+    update(id, p, cb) { log.menus[id] = p.visible; cb && cb(); } },
+  action: { setBadgeText: (p) => { log.badge = p.text; return Promise.resolve(); }, setBadgeBackgroundColor: () => Promise.resolve() },
   alarms: { create() {}, onAlarm: ev(() => {}) }
 };
 class WS { constructor() { socket = this; this.readyState = 1; this.sent = []; setTimeout(() => this.onopen && this.onopen(), 0); }
@@ -89,12 +91,25 @@ const serverSays = (m) => socket.onmessage({ data: JSON.stringify(m) });
   // --- the popup's on/off switch
   log.tabs.length = 0; log.runtime.length = 0;
   globalThis.serverDown = true;
+  onMessage({ action: 'readText', requestId: 'r-live', text: 'Still reading.', voice: 'af_bella', speed: 1 }, { tab: { id: 1 }, url: 'https://news.example/a' }, () => {});
+  const sentBefore = socket.sent.length;
   onStorage({ readerBuddyEnabled: { newValue: false } }, 'local');
+  console.log(ok(socket.sent.slice(sentBefore).some(m => m.type === 'cancel' && m.requestIds.includes('r-live'))),
+    'switched off: the read in progress is cancelled');
+  console.log(ok(log.badge === 'OFF' && Object.keys(log.menus).length === 3 && Object.values(log.menus).every(v => v === false)),
+    'switched off: the toolbar icon says OFF and the right-click items are hidden');
+  log.tabs.length = 0;
+  const ttsBefore = socket.sent.filter(m => m.type === 'tts').length;
+  onMessage({ action: 'readText', requestId: 'r-off', text: 'Read me.', voice: 'af_bella', speed: 1 }, { tab: { id: 1 }, url: 'https://news.example/a' }, () => {});
+  console.log(ok(socket.sent.filter(m => m.type === 'tts').length === ttsBefore &&
+    log.tabs.some(([id, m]) => id === 1 && m.action === 'readFailed' && m.requestId === 'r-off')),
+    'switched off: a new read is refused, and the page is told why');
   socket.onclose();                       // server stops while the extension is off
   const before = fetchCalls;
   await new Promise(r => setTimeout(r, 2500));
   console.log(ok(fetchCalls === before), `switched off: stops looking for the server (${fetchCalls - before} checks in 2.5s)`);
   onStorage({ readerBuddyEnabled: { newValue: true } }, 'local'); await tick();
   console.log(ok(fetchCalls > before), 'switched back on: looks for the server again right away');
+  console.log(ok(log.badge === '' && Object.values(log.menus).every(v => v === true)), 'switched back on: badge cleared, right-click items shown');
   process.exit(0);
 })();

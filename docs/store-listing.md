@@ -35,7 +35,7 @@ The built-in voice requires a browser and device with WebGPU. The optional serve
 | Host permission `<all_urls>` | The player and word highlighting must work on any page the user chooses to have read aloud. Page text is read only when the user asks. Also used to fetch a PDF the user asked to read. |
 | `offscreen` | The text-to-speech model runs in a worker inside an offscreen document, because a service worker has no WebGPU and is stopped when idle. |
 | `storage` | Saves the user's settings (voice, speed, theme). |
-| `contextMenus` | Adds "Read with Reader Buddy", "Read from here" and "Read this page" to the right-click menu. |
+| `contextMenus` | Adds "Read with Reader Buddy", "Read from here" and "Read this page" to the right-click menu (hidden while Reader Buddy is switched off). |
 | `alarms` | Checks periodically whether the optional local server has been started. |
 | `activeTab` | Starts a read in the current tab from the toolbar button or keyboard shortcut. |
 | WebAssembly (`wasm-unsafe-eval` in the content security policy) | The speech model runtime (ONNX Runtime) and the phonemizer are WebAssembly. All of it ships inside the extension. |

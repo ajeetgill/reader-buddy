@@ -77,6 +77,7 @@ function boot({
   ctx.importScripts = (...files) => files.forEach(f => vm.runInContext(fs.readFileSync(EXT + f, 'utf8'), ctx, { filename: f }));
   vm.runInContext(fs.readFileSync(EXT + 'background_streaming.js', 'utf8'), ctx);
   let nextRead = 0;
+  w.switchOff = () => onStorage({ readerBuddyEnabled: { newValue: false } }, 'local');
   w.read = (tabId, text = 'Hello.') => onMessage({ action: 'readText', requestId: `read-${++nextRead}`, text, voice: 'af_bella', speed: 1 }, { tab: { id: tabId }, url: 'https://news.example/a' }, () => {});
   w.stop = (tabId) => onMessage({ action: 'stopReading' }, { tab: { id: tabId }, url: 'https://news.example/a' }, () => {});
   w.ask = (action, options) => new Promise(res => {
@@ -209,6 +210,14 @@ function boot({
   w = boot({ engineLocation: 'browser', stored: { readerBuddyEnabled: false } });
   w.install(); await tick(20);
   console.log(ok(w.documents === 0), 'a disabled extension does not start the built-in voice');
+
+  w = boot({ engineLocation: 'browser' });
+  w.install(); await tick(30);
+  const startedDocs = w.documents;
+  w.stored.readerBuddyEnabled = false;
+  w.switchOff(); await tick(20);
+  console.log(ok(startedDocs === 1 && w.documents === 0 && w.closed === 1),
+    'switching off unloads the built-in voice (its offscreen document is closed)');
 
   w = boot({ engineLocation: 'browser', openFailures: 1 }); w.install(); await tick(20);
   st = await w.ask('checkBackend');

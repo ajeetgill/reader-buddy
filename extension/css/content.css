@@ -1563,16 +1563,16 @@ rb-word-box.rb-word-box {
 .reader-buddy-widget {
   --rb-wordmark: 'RB Wordmark', 'Playfair Display', Didot, 'Bodoni 72', Georgia, serif;
   --rb-font: 'Iowan Old Style', 'Charter', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
-  --rb-paper: #F5F4EE;
-  --rb-paper-2: #EBEAE2;
+  --rb-paper: #FAF9F5;
+  --rb-paper-2: #F1F0EA;
   --rb-ink: #1D2520;
   --rb-ink-soft: #56605A;
-  --rb-rule: #DCDAD0;
+  --rb-rule: #E3E1D8;
   --rb-edge: #C2BFB1;
   --rb-control-edge: #7D8479;
   --rb-accent: #2C4A3A;
   --rb-accent-hover: #213A2D;
-  --rb-on-accent: #F5F4EE;
+  --rb-on-accent: #FAF9F5;
   --rb-band: #2C4A3A;
   --rb-wash: rgba(44, 74, 58, 0.09);
   --rb-shadow: 0 10px 30px rgba(29, 37, 32, 0.12), 0 1px 3px rgba(29, 37, 32, 0.08);
@@ -1900,7 +1900,7 @@ rb-word-box.rb-word-box {
 /* Notices on the page, in the same paper and type */
 #reader-buddy-status,
 .reader-buddy-error {
-  background: #F5F4EE;
+  background: #FAF9F5;
   color: #1D2520;
   border: 1px solid #C2BFB1;
   border-radius: 12px;

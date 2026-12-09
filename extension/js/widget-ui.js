@@ -208,10 +208,10 @@ function createFloatingWidget(selection) {
             </div>
             <div class="control-row cache-row">
               <div class="cache-info">
-                <span class="control-label">Audio Cache</span>
+                <span class="control-label">Saved audio on this site</span>
                 <span id="cache-size" class="cache-size">Calculating...</span>
               </div>
-              <button id="clear-cache-btn" class="clear-cache-btn">
+              <button id="clear-cache-btn" class="clear-cache-btn" title="Clear the audio saved on this site" aria-label="Clear the audio saved on this site">
                 ${icons.createIconElement('trash2', { size: 14 })}
                 Clear
               </button>
@@ -354,11 +354,11 @@ function setupWidgetEventListeners() {
     if (!audioCache) return;
     try {
       await audioCache.clearAll();
-      showStatus('Audio cache cleared');
+      showStatus('Cleared the audio saved on this site');
       updateCacheSize();
     } catch (error) {
       console.error('[Reader Buddy] Failed to clear cache:', error);
-      showError('Failed to clear cache');
+      showError("Couldn't clear the audio saved on this site");
     }
   });
 

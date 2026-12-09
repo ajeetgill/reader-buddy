@@ -23,7 +23,7 @@ Reader Buddy reads selected text, articles, and documents aloud. It has no accou
 
 - Settings such as voice, speed, volume, and theme are stored in Chrome's extension storage.
 - The voice model is stored with the extension itself and is removed when you remove the extension. Earlier versions downloaded it into the extension's browser storage; the current version deletes those copies.
-- Generated speech is cached in the browser for replay, up to 500 MB per storage origin. Use **Clear cache** in the player settings or clear the relevant site data in Chrome. Removing the extension clears its own settings and model cache. Replay audio stored with a website is cleared with that website's data.
+- Generated speech is cached in the browser for replay, up to 500 MB per storage origin. Each website keeps its own: **Clear** next to "Saved audio on this site" in the player's settings clears the audio saved on the site you're on. To clear it everywhere, clear site data in Chrome. Removing the extension clears its own settings and model cache. Replay audio stored with a website is cleared with that website's data.
 
 ## Permissions
 

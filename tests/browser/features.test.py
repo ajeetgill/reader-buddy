@@ -280,7 +280,7 @@ async def replay_cache(p, ext):
         await page.locator('.widget-settings').click(); await asyncio.sleep(0.2)
         await page.locator('.btn-play-pause').click(); await wait_playing(page)
         third = await sw.evaluate("self.__reads") - first
-        report(third >= 1, f'Clear cache: the next read is generated again ({third} voice reads)')
+        report(third >= 1, f'Clear (saved audio on this site): the next read is generated again ({third} voice reads)')
     finally:
         await ctx.close()
 

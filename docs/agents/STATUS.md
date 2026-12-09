@@ -46,7 +46,8 @@ The user asked for the "Noticed, not done" clean-up, then a push to `main`. Deci
 - [x] **1. `visual-feedback.js` removed.** It drew an off-palette indigo bar at the top of pages that followed the scroll and the reading progress in turn; its other methods were never called. `currentPlayingContainer`, never set, is gone too. `page-copy.js` keeps the old class names so it still clears them from tabs open across the update.
 - [x] **2. Unused CSS removed from `content.css`** (1,919 → 1,424 lines): the old sentence and word highlight classes, the floating button, control groups, mini progress bars, the visual-feedback styles, and 8 `@keyframes` nothing uses. Found with a sweep of each class or id against `js/**` and the HTML pages; removed only whole rules whose every selector is dead, or the dead selectors of a list. Screenshots against `main`: 12 of 14 byte-identical; the other 2 differ only in where the moving word box and clock had got to.
 - [x] **3. `showStatus` builds its notice from elements, with the message as `textContent`.** Test: `selection-and-notices.test.mjs` (a message with an `<img>` shows as text; the old code made a real image).
-- [ ] **4. IN PROGRESS: "Clear this site's audio".** Then `showStatus` with `textContent`, 4 "Clear this site's audio", 5 delete the old manual tests, 6 screenshots before and after (`cleanup-before` taken), tests, merge, push.
+- [x] **4. Saved audio is labelled per site.** The player's settings row reads "Saved audio on this site"; its Clear button's tooltip and accessible name say "Clear the audio saved on this site"; `docs/privacy.md` explains that each site keeps its own.
+- [ ] **5. IN PROGRESS: delete the old manual tests.** Then `showStatus` with `textContent`, 4 "Clear this site's audio", 5 delete the old manual tests, 6 screenshots before and after (`cleanup-before` taken), tests, merge, push.
 
 ## After the user's check (2026-12-08)
 
@@ -240,7 +241,6 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 - `content.css` still carries old rules for classes no code uses any more (`rb-sentence*`, `rb-simple-sentence`, `rb-word-current`, `control-group`, `audio-controls`, `reader-buddy-floating-button`, `rb-progress-overlay` and more). Clearing them out would let the D-010 overrides fold into the rules.
 
 - `tests/crossfade-test-*` and `tests/performance-validation.js` are old manual checks that `npm test` doesn't run. Decide whether to keep them.
-- The replay cache lives in each website's origin, so "Clear cache" only clears the current site.
 
 ## Roadmap (after the current goal)
 

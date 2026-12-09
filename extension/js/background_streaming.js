@@ -106,6 +106,14 @@ async function ensurePageScripts(tab) {
   return injecting.get(tab.id);
 }
 
+// Every open web page gets the current scripts. Tabs Chrome has unloaded
+// (discarded) are skipped: they load the scripts when they come back.
+async function refreshOpenTabs() {
+  let tabs = [];
+  try { tabs = await chrome.tabs.query({ url: ['http://*/*', 'https://*/*', 'file:///*'] }); } catch {}
+  await Promise.all(tabs.filter(tab => !tab.discarded && !isReaderUrl(tab.url)).map(tab => ensurePageScripts(tab).catch(() => {})));
+}
+
 // A shortcut pressed where nothing can be read: open the popup, which says
 // why (the user's choice, 2026-12-08). If Chrome won't open it, show "!" on
 // the icon for a few seconds with the reason in its tooltip.
@@ -620,6 +628,12 @@ chrome.runtime.onInstalled.addListener((details) => {
   
   // Install or update: start the voice now, so the first read starts at once
   if (details.reason === 'install' || details.reason === 'update') prepareBuiltInVoice(details.reason);
+
+  // ...and bring Reader Buddy into the tabs already open, so selecting text
+  // there shows a working player. Without this, an old tab shows the cut-off
+  // copy's player, whose Play does nothing; the new copy clears it away
+  // (page-copy.js).
+  if (details.reason === 'install' || details.reason === 'update') refreshOpenTabs();
 
   // Context menu items (removeAll first: they survive extension updates)
   chrome.contextMenus.removeAll(() => {

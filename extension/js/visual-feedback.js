@@ -21,7 +21,7 @@ class VisualFeedbackManager {
     // Remove existing progress bar if any
     this.removeProgressBar();
     
-    this.progressBar = document.createElement('div');
+    this.progressBar = ownElement(document.createElement('div'));
     this.progressBar.className = 'rb-reading-progress';
     this.progressBar.style.width = '0%';
     this.progressBar.style.opacity = '0';
@@ -101,7 +101,7 @@ class VisualFeedbackManager {
 
   // Show floating status message
   showFloatingStatus(message, type = 'info', duration = 3000) {
-    const statusElement = document.createElement('div');
+    const statusElement = ownElement(document.createElement('div'));
     statusElement.className = `rb-floating-status rb-status-${type}`;
     statusElement.textContent = message;
     
@@ -149,7 +149,7 @@ class VisualFeedbackManager {
   showStreamingStatus() {
     if (document.querySelector('.rb-streaming-status')) return;
     
-    const streamingElement = document.createElement('div');
+    const streamingElement = ownElement(document.createElement('div'));
     streamingElement.className = 'rb-streaming-status';
     streamingElement.innerHTML = `
       <div class="rb-streaming-indicator"></div>

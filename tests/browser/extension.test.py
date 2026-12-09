@@ -32,6 +32,16 @@ async def select_paragraph(page):
       document.getElementById('p').dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 100, clientY: 40 })); }""")
     await asyncio.sleep(0.5)
 
+# True when the player on screen is really playing: its clock moves. (A
+# cut-off player flips its button to Pause before failing to send anything.)
+async def clock_moves(page, seconds=8):
+    start = await page.evaluate("document.querySelector('.reader-buddy-widget .time-current')?.textContent")
+    for _ in range(int(seconds / 0.2)):
+        await asyncio.sleep(0.2)
+        now = await page.evaluate("document.querySelector('.reader-buddy-widget .time-current')?.textContent")
+        if now and now != start: return True
+    return False
+
 async def press_play(sw):
     tid = await sw.evaluate("chrome.tabs.query({ active: true }).then(t => t[0].id)")
     await sw.evaluate(f"chrome.tabs.sendMessage({tid}, {{ action: 'readSelectedText' }})")
@@ -361,6 +371,13 @@ async def tabs_from_before_a_reload(p, ext):
     ctx, sw, page, errors = await launch(p, ext)
     try:
         ext_id = sw.url.split('/')[2]
+        # This tab has used Reader Buddy: its player is open, paused, when the extension reloads
+        await select_paragraph(page)
+        await page.locator('.btn-play-pause').click(); await asyncio.sleep(1.5)
+        await page.locator('.btn-play-pause').click(); await asyncio.sleep(0.3)
+        # This one has only loaded the scripts (no player yet)
+        quiet = await ctx.new_page(); await quiet.goto('http://localhost:8123/page.html'); await asyncio.sleep(0.8)
+        await page.bring_to_front()
         manager = await ctx.new_page()
         await manager.goto('chrome://extensions')
         await manager.evaluate("chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })")
@@ -373,20 +390,30 @@ async def tabs_from_before_a_reload(p, ext):
         sw = await new_worker.value
         await sw.evaluate("""async () => { const end = Date.now() + 12000;
             while (browserBackend.engineStatus().state !== 'ready' && Date.now() < end) await new Promise(r => setTimeout(r, 100)); }""")
-        # The page was NOT refreshed: its old content scripts are cut off from the reloaded extension
+        # The page was NOT refreshed: its old scripts are cut off, and the update
+        # has put fresh ones in (refreshOpenTabs), which answer
         pinged = await sw.evaluate("""chrome.tabs.query({ url: 'http://localhost:8123/*' })
             .then(([t]) => chrome.tabs.sendMessage(t.id, { action: 'ping' }).then(() => true, () => false))""")
         popup = await open_popup(ctx, ext_id, 'http://localhost:8123/page.html')
         label = await popup.evaluate("document.getElementById('read').textContent")
         await popup.locator('#read').click(); await asyncio.sleep(0.5)
-        playing = False
-        for _ in range(50):
-            if await page.evaluate("document.querySelector('.btn-play-pause')?.getAttribute('aria-label') === 'Pause'"):
-                playing = True; break
-            await asyncio.sleep(0.2)
+        playing = await clock_moves(page)
         players = await page.evaluate("document.querySelectorAll('.reader-buddy-widget').length")
-        print(ok(not pinged and playing and players == 1),
-              f'after a reload, Read works on a tab opened before it, without a refresh (old scripts answered: {pinged}; reading {playing}; players {players}; button {label!r})')
+        print(ok(pinged and playing and players == 1),
+              f'after a reload, Read works on a tab opened before it, without a refresh, and the old player is gone (fresh scripts in place: {pinged}; reading {playing}; players {players}; button {label!r})')
+        # In the other old tab, selecting text shows one player, and its Play reads
+        # Text not read before: the first tab's read is in this site's replay
+        # cache, which even a cut-off copy can play
+        await quiet.bring_to_front()
+        await quiet.evaluate("""() => { const p = document.getElementById('p'); p.textContent = 'A different sentence that nobody has read aloud here yet, so it needs the voice.';
+          const r = document.createRange(); r.selectNodeContents(p); getSelection().removeAllRanges(); getSelection().addRange(r);
+          p.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 100, clientY: 40 })); }""")
+        await asyncio.sleep(0.9)
+        quiet_players = await quiet.evaluate("document.querySelectorAll('.reader-buddy-widget').length")
+        await quiet.locator('.reader-buddy-widget .btn-play-pause').first.click()
+        quiet_playing = await clock_moves(quiet)
+        print(ok(quiet_players == 1 and quiet_playing),
+              f'after a reload, selecting text in an old tab shows one player, and its Play reads (players {quiet_players}; reading {quiet_playing})')
         print(ok(not errors), f'no page errors {errors[:2]}')
         await manager.goto('chrome://version'); await asyncio.sleep(0.3)
         popup2 = await open_popup(ctx, ext_id, 'chrome://version')

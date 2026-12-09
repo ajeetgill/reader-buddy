@@ -61,7 +61,7 @@ window.visualViewport?.addEventListener('scroll', keepWidgetInView);
 function createFloatingWidget(selection) {
   removeFloatingWidget();
 
-  floatingWidget = document.createElement('div');
+  floatingWidget = ownElement(document.createElement('div'));
   isMinimized = false;
   floatingWidget.className = 'reader-buddy-widget';
   floatingWidget.setAttribute('role', 'application');
@@ -617,7 +617,7 @@ function updateConnectionStatus(connected, backend) {
 // Show a transient error toast
 function showError(message) {
   hideStatus();   // an error ends whatever "Generating speech..." was waiting for
-  const errorDiv = document.createElement('div');
+  const errorDiv = ownElement(document.createElement('div'));
   errorDiv.className = 'reader-buddy-error';
   errorDiv.setAttribute('data-theme', getTheme());   // Settings → Theme, like the player (audit F9)
   errorDiv.textContent = message;
@@ -628,7 +628,7 @@ function showError(message) {
 // Show a loading status toast
 function showStatus(message) {
   hideStatus();
-  const statusDiv = document.createElement('div');
+  const statusDiv = ownElement(document.createElement('div'));
   statusDiv.id = 'reader-buddy-status';
   statusDiv.setAttribute('data-theme', getTheme());
   statusDiv.innerHTML = `

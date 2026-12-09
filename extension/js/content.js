@@ -205,6 +205,7 @@ async function initializeAudioCache() {
 // Text selection → show widget
 document.addEventListener('mouseup', (e) => {
   if (!extensionEnabled) return;
+  if (!extensionAlive()) { removeFloatingWidget(); return; }   // cut off by a reload or update (page-copy.js)
   if (e.target.closest('.reader-buddy-widget')) return;
   setTimeout(() => {
     try {
@@ -261,6 +262,7 @@ document.addEventListener('contextmenu', (e) => {
 // Alt (Option) + click on text: read from that sentence to the end of the article
 document.addEventListener('click', (e) => {
   if (!extensionEnabled || !e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  if (!extensionAlive()) return;
   if (e.target.closest && e.target.closest('.reader-buddy-widget, input, textarea, select, [contenteditable="true"]')) return;
   const point = caretAt(e.clientX, e.clientY);
   if (!point || point.node.nodeType !== Node.TEXT_NODE) return;

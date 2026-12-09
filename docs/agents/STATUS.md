@@ -2,7 +2,7 @@
 
 > **Update this file at the start and end of every work session** (see AGENTS.md). Keep it short and current. Move finished detail to git history and settled questions to DECISIONS.md.
 
-- **Last updated:** 2026-12-08 · Claude Code · stacked fix branches on `audit/2026-12` (`fix/pause` …); nothing merged
+- **Last updated:** 2026-12-08 · Claude Code · stacked fix branches on `audit/2026-12` (`fix/pause` … `fix/old-tabs`); nothing merged
 - **Current goal (second round, the user's feedback of 2026-11-28):**
   - Fix the replay-cache error.
   - Remove the system-voice fallback: the user doesn't want it.
@@ -44,6 +44,11 @@ The user asked for a full audit: every feature working, no dead points. Agreed: 
 
 The user checked the audit fixes in Chrome: 1 (pause), 2 (background tab) and 3 (Settings reach pages) work. Two problems:
 - [x] **"I don't see where to set the theme to dark."** It was only in Settings → Appearance. The user chose a control in the popup (branch `fix/popup-theme`): Auto, Light, Dark buttons under the actions. They write the same `readerBuddyPrefs.theme`, so the popup, Settings, reader page and open players follow. Test: `extension.test.py` part 6 clicks Dark and checks the popup, the stored setting and an open player.
+- [x] **4: Read in an old tab didn't work** (branch `fix/old-tabs`, from `fix/popup-theme`). Reproduced: a reload cuts off the scripts already in a tab but leaves them in the page. Their player stays on screen (or appears when you select text), and its Play does nothing. Part 9 had missed it because its tab had never used Reader Buddy.
+  - `js/page-copy.js` (first content script): each copy marks what it adds, removes other copies' elements (at start and with a MutationObserver), and a cut-off copy ignores selections and Alt+click.
+  - `refreshOpenTabs()` in `onInstalled` (install or update) puts the new scripts into every open web tab straight away, so selecting text there shows a working player.
+  - Tests: `extension.test.py` part 9 now uses the player before the reload, and checks the clock really moves (a cut-off player flips its button to Pause anyway). Its text in the second tab is new, because the site's replay cache can play an old read without the extension. The old code fails both checks (2 players, nothing reads).
+- [ ] **Next action:** the user reloads the extension and checks 4 and 5 again: in a tab open before the reload (with or without the player), select text and press Play, or use the popup's Read; and the popup's Dark button darkens the player and notices. Then merge `fix/old-tabs` into `main`, with the user's OK.
 
 ## Popup, on/off switch, lighter paper (2026-12-08, branch `feat/popup-and-switch`)
 
@@ -188,6 +193,7 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 
 ## Last verification
 
+- 2026-12-08, `fix/old-tabs`: `npm test` 36 files, 324 checks; `npm run test:browser` 38 files, 410 checks; 0 failed, 0 skipped.
 - 2026-12-08, all audit fixes: `npm run test:release`: 39 files, 422 checks, 0 failed, 0 skipped (voice test included; `features.test.py` 45 checks). With the real server running, `features.test.py real_server server_drop`: 7 of 7 (Kokoro, Supertonic, Automatic, server stopping mid-read).
 - 2026-12-08, `fix/audit-small`: `npm test` 36 files, 324 checks; `npm run test:browser` 37 files, 364 checks; 0 failed, 0 skipped.
 - 2026-12-08, `fix/inject-on-demand`: `npm test` 35 files, 320 checks; `npm run test:browser` 36 files, 359 checks; 0 failed, 0 skipped.

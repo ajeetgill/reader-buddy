@@ -186,7 +186,7 @@ class WordSync {
 
   ensureLayer() {
     if (this.layer && this.layer.isConnected) return this.layer;
-    const layer = document.createElement('rb-word-layer');
+    const layer = ownElement(document.createElement('rb-word-layer'));
     layer.setAttribute('aria-hidden', 'true');
     layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483646;display:block;margin:0;padding:0;border:0;';
     document.documentElement.appendChild(layer);

@@ -27,7 +27,7 @@ const player = { isPlaying:false, isPaused:false, pos:0, dur:0, seeks:[],
   endStreaming(){}, stop(){ this.isPlaying=false; }, setVolume(){}, seekTo(p){ this.pos=Math.min(p,this.dur-0.05); this.seeks.push(this.pos); return this.pos; } };
 let streamingPlayer = player;
 `;
-const code = prelude + ['word-sync.js', 'read-timeline.js', 'article-finder.js', 'audio-playback.js'].map(f => fs.readFileSync(EXT + f, 'utf8')).join('\n') +
+const code = prelude + ['page-copy.js', 'word-sync.js', 'read-timeline.js', 'article-finder.js', 'audio-playback.js'].map(f => fs.readFileSync(EXT + f, 'utf8')).join('\n') +
   `\nwordSync = new WordSync();\nwindow.T = { playSelectedText, handleStreamStart, handleAudioChunk, handleStreamEnd, seekToFraction, restartAtNewSpeed,
      timelineSnapshot, player, get ws(){ return wordSync }, get tl(){ return readTimeline }, setState(s){ audioState=s },
      set selected(t){ selectedTextCache=t }, set pending(r){ pendingReadRange=r } };`;

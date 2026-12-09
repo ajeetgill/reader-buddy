@@ -25,6 +25,7 @@
         "<all_urls>"
       ],
       "js": [
+        "js/page-copy.js",
         "js/icons/lucide-icons.js",
         "js/audio-cache-manager.js",
         "js/audio-transitioner.js",

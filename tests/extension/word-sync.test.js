@@ -12,6 +12,7 @@ w.Range.prototype.getClientRects = function () {
 };
 w.Range.prototype.getBoundingClientRect = () => ({top:300,bottom:320,width:10,height:20});
 const logs = []; w.console.log = (...a) => logs.push(a.join(' ')); w.console.warn = (...a) => logs.push('WARN ' + a.join(' '));
+w.eval(fs.readFileSync(require('path').join(__dirname, '../../extension/js/page-copy.js'), 'utf8'));
 w.eval(fs.readFileSync(require('path').join(__dirname, '../../extension/js/word-sync.js'), 'utf8'));
 const ws = new w.WordSync();
 const seq = []; const orig = ws.paint.bind(ws);

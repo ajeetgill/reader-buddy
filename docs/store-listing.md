@@ -37,7 +37,7 @@ The built-in voice requires a browser and device with WebGPU. The optional serve
 | `storage` | Saves the user's settings (voice, speed, theme). |
 | `contextMenus` | Adds "Read with Reader Buddy", "Read from here" and "Read this page" to the right-click menu (hidden while Reader Buddy is switched off). |
 | `alarms` | Checks periodically whether the optional local server has been started. |
-| `activeTab` | Starts a read in the current tab from the toolbar button or keyboard shortcut. |
+| `scripting` | Tabs that were open before Reader Buddy was installed or updated don't have its page scripts yet. When the user presses Read (or a shortcut) in such a tab, the extension adds the same scripts the manifest declares, so it works without refreshing the page. Nothing else is injected. |
 | WebAssembly (`wasm-unsafe-eval` in the content security policy) | The speech model runtime (ONNX Runtime) and the phonemizer are WebAssembly. All of it ships inside the extension. |
 
 **Remote code:** none. The voice model files inside the package are data (weights and voice vectors), not code. The bundled Transformers.js contains a default address for loading its WebAssembly from a CDN; the extension overrides it with its own bundled copy and never uses it. Say so if the reviewer asks.

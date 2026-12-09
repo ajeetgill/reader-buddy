@@ -319,6 +319,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         _abortPlayback(request.message);
       }
       break;
+    case 'ping':              sendResponse({ pong: true }); break;   // the service worker checking the scripts are here
     case 'stopAudio':         stopAudio();                 break;
     case 'showError':         showError(request.message);  break;
     case 'getSelectedText': {

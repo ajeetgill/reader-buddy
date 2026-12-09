@@ -14,6 +14,9 @@
 #     highlight stop, and Play carries on from there (audit F1)
 #  8. the Settings page reaches an open player right away, and the player
 #     saving a change keeps what Settings saved (audit F3)
+#  9. a tab opened before the extension was reloaded: the popup's Read puts
+#     Reader Buddy in and reads, with no refresh (audit F5); Chrome's own
+#     pages say they can't be read
 # Needs: pip install playwright && playwright install chromium
 # Ports 8000, 8001 and 8123 must be free (stop your own server first).
 import asyncio, os, shutil, subprocess, sys, tempfile
@@ -31,6 +34,14 @@ async def select_paragraph(page):
 async def press_play(sw):
     tid = await sw.evaluate("chrome.tabs.query({ active: true }).then(t => t[0].id)")
     await sw.evaluate(f"chrome.tabs.sendMessage({tid}, {{ action: 'readSelectedText' }})")
+
+async def open_popup(ctx, ext_id, target_url):
+    """popup.html in a tab, with "the active tab" being the page at target_url (as when the real popup opens over it)."""
+    popup = await ctx.new_page()
+    await popup.add_init_script(f"""{{ const query = chrome.tabs.query.bind(chrome.tabs);
+        chrome.tabs.query = async (q) => (await query({{}})).filter(t => (t.url || '').startsWith({target_url!r})).slice(0, 1); }}""")
+    await popup.goto(f'chrome-extension://{ext_id}/popup.html'); await asyncio.sleep(0.8)
+    return popup
 
 async def launch(p, ext):
     ctx = await p.chromium.launch_persistent_context('', headless=True, channel='chromium',
@@ -266,8 +277,7 @@ async def switched_off(p, ext):
         r_notice = await reader.evaluate("(document.querySelector('.reader-buddy-error') || {}).textContent || ''")
         print(ok(not r_player and 'switched off' in r_notice), f'switched off: the reader page refuses to read and says why ({r_notice.strip()[:60]!r})')
         await reader.close()
-        popup = await ctx.new_page()
-        await popup.goto(f'chrome-extension://{ext_id}/popup.html'); await asyncio.sleep(0.6)
+        popup = await open_popup(ctx, ext_id, 'http://localhost:8123/page.html')
         state = await popup.evaluate("""({ status: document.getElementById('status').textContent,
             read: document.getElementById('read').disabled, stop: !!document.getElementById('stop-reading'),
             selection: !!document.getElementById('read-selection') })""")
@@ -336,6 +346,45 @@ async def settings_reach_open_pages(p, ext):
     finally:
         await ctx.close()
 
+async def tabs_from_before_a_reload(p, ext):
+    ctx, sw, page, errors = await launch(p, ext)
+    try:
+        ext_id = sw.url.split('/')[2]
+        manager = await ctx.new_page()
+        await manager.goto('chrome://extensions')
+        await manager.evaluate("chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })")
+        async with ctx.expect_event('serviceworker', predicate=lambda worker: worker.url == sw.url) as new_worker:
+            try:
+                await sw.evaluate("chrome.runtime.reload()")
+            except Error as error:
+                if 'closed' not in str(error) and 'destroyed' not in str(error):
+                    raise
+        sw = await new_worker.value
+        await sw.evaluate("""async () => { const end = Date.now() + 12000;
+            while (browserBackend.engineStatus().state !== 'ready' && Date.now() < end) await new Promise(r => setTimeout(r, 100)); }""")
+        # The page was NOT refreshed: its old content scripts are cut off from the reloaded extension
+        pinged = await sw.evaluate("""chrome.tabs.query({ url: 'http://localhost:8123/*' })
+            .then(([t]) => chrome.tabs.sendMessage(t.id, { action: 'ping' }).then(() => true, () => false))""")
+        popup = await open_popup(ctx, ext_id, 'http://localhost:8123/page.html')
+        label = await popup.evaluate("document.getElementById('read').textContent")
+        await popup.locator('#read').click(); await asyncio.sleep(0.5)
+        playing = False
+        for _ in range(50):
+            if await page.evaluate("document.querySelector('.btn-play-pause')?.getAttribute('aria-label') === 'Pause'"):
+                playing = True; break
+            await asyncio.sleep(0.2)
+        players = await page.evaluate("document.querySelectorAll('.reader-buddy-widget').length")
+        print(ok(not pinged and playing and players == 1),
+              f'after a reload, Read works on a tab opened before it, without a refresh (old scripts answered: {pinged}; reading {playing}; players {players}; button {label!r})')
+        print(ok(not errors), f'no page errors {errors[:2]}')
+        await manager.goto('chrome://version'); await asyncio.sleep(0.3)
+        popup2 = await open_popup(ctx, ext_id, 'chrome://version')
+        await asyncio.sleep(0.6)
+        st = await popup2.evaluate("({ status: document.getElementById('status').textContent, read: document.getElementById('read').disabled })")
+        print(ok(st['read'] and "can't read" in st['status']), f"popup on Chrome's own pages: says it can't read them {st}")
+    finally:
+        await ctx.close()
+
 async def main():
     be_python = sys.argv[1] if len(sys.argv) > 1 else sys.executable
     site = subprocess.Popen([sys.executable, '-m', 'http.server', '8123', '-d', HERE], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -354,6 +403,7 @@ async def main():
                 await switched_off(p, ext)
                 await pause_after_generation(p, ext)
                 await settings_reach_open_pages(p, ext)
+                await tabs_from_before_a_reload(p, ext)
     finally:
         site.terminate()
 if __name__ == '__main__':

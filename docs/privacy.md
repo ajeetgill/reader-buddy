@@ -29,7 +29,7 @@ Reader Buddy reads selected text, articles, and documents aloud. It has no accou
 
 - Access to websites lets Reader Buddy find readable text, show the player, and highlight words on a page you choose. It also lets the extension fetch online PDFs you ask it to read.
 - The offscreen permission lets Chrome run the built-in voice in a background worker.
-- Storage saves settings. Context menus provide commands for starting a read. Alarms help check for the optional local server. Active tab access lets toolbar and keyboard commands act on the current tab.
+- Storage saves settings. Context menus provide commands for starting a read. Alarms help check for the optional local server. Scripting lets Reader Buddy start in a tab that was open before it was installed or updated, when you ask it to read there; it adds only its own page scripts.
 
 ## Contact
 

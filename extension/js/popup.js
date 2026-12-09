@@ -1,30 +1,7 @@
-// The reader page (PDF/Word files) is an extension page: it gets messages
-// through the runtime, tagged with its tab id. Web tabs as before.
+// Reading goes through the service worker (inspectTab, readInTab): it can put
+// Reader Buddy into a tab opened before it was installed or reloaded, and
+// routes reader-page tabs (audit F5).
 const READER_URL = chrome.runtime.getURL('reader.html');
-
-function isReaderTab(tab) {
-  return !!(tab && tab.url && tab.url.startsWith(READER_URL));
-}
-
-function sendToReader(tab, message, callback) {
-  chrome.runtime.sendMessage({ ...message, readerTabId: tab.id }, (response) => {
-    void chrome.runtime.lastError;
-    if (callback) callback(response);
-  });
-}
-
-function sendToTab(tab, message, callback) {
-  if (isReaderTab(tab)) {
-    sendToReader(tab, message, callback);
-    return;
-  }
-  chrome.tabs.sendMessage(tab.id, message, (response) => {
-    // No content script answered: if this is a reader tab whose address Chrome
-    // didn't show us, the reader route reaches it (and nothing else)
-    if (chrome.runtime.lastError) sendToReader(tab, message, callback);
-    else if (callback) callback(response);
-  });
-}
 
 document.addEventListener('DOMContentLoaded', async () => {
   const statusDiv    = document.getElementById('status');
@@ -38,16 +15,16 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
 
-  // One Read button: the selected text if there is some, otherwise the page
-  let hasSelection = false;
-  function labelReadButton() {
-    readButton.textContent = hasSelection ? 'Read selected text' : 'Read this page';
-  }
-  if (activeTab) {
-    sendToTab(activeTab, { action: 'getSelectedText' }, (response) => {
-      hasSelection = !!(response && response.text);
-      labelReadButton();
-    });
+  // One Read button: the selected text if there is some, otherwise the page.
+  // Some pages can't be read at all (Chrome's own pages, the Web Store).
+  let tabReadable = !!activeTab;
+  async function inspectTab() {
+    if (!activeTab || !enableToggle.checked) return;
+    let info = null;
+    try { info = await chrome.runtime.sendMessage({ action: 'inspectTab', tabId: activeTab.id }); } catch {}
+    tabReadable = !!(info && info.readable);
+    readButton.textContent = info && info.selection ? 'Read selected text' : 'Read this page';
+    refreshStatus();
   }
 
   // What the voice backend says about itself, as [text, usable]
@@ -77,6 +54,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       return;
     }
     fileButton.disabled = false;
+    if (!tabReadable) {
+      statusDiv.textContent = 'Reader Buddy can\'t read this page';
+      statusDiv.className = 'status error';
+      readButton.disabled = true;
+      return;
+    }
     let response = null;
     try { response = await chrome.runtime.sendMessage({ action: 'checkBackend' }); } catch {}
     if (!enableToggle.checked) return refreshStatus();
@@ -89,38 +72,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     statusTimer = setTimeout(refreshStatus, busy ? 700 : 4000);
   }
   await refreshStatus();
+  inspectTab();
 
-  function readPage(tab) {
-    if (isReaderTab(tab)) {
-      sendToTab(tab, { action: 'readPage' });
-      window.close();
-      return;
-    }
-    chrome.tabs.sendMessage(tab.id, { action: 'readPage' }, () => {
-      // No content script here (e.g. a PDF opened from your computer): open
-      // PDFs in the reader page directly
-      if (chrome.runtime.lastError) {
-        if (/\.pdf($|[?#])/i.test(tab.url || '')) {
-          chrome.runtime.sendMessage({ action: 'openReader', url: tab.url, tabId: tab.id }, () => void chrome.runtime.lastError);
-        } else {
-          sendToReader(tab, { action: 'readPage' }); // reader tab with a hidden address
-        }
-      }
-      window.close();
-    });
-  }
-
-  readButton.addEventListener('click', () => {
+  readButton.addEventListener('click', async () => {
     if (!activeTab) return;
-    // Check again: the selection may have changed since the popup opened
-    sendToTab(activeTab, { action: 'getSelectedText' }, (response) => {
-      if (response && response.text) {
-        sendToTab(activeTab, { action: 'readSelectedText' });
-        window.close();
-      } else {
-        readPage(activeTab);
-      }
-    });
+    readButton.disabled = true;
+    let reply = null;
+    try { reply = await chrome.runtime.sendMessage({ action: 'readInTab', tabId: activeTab.id }); } catch {}
+    if (reply && reply.result !== 'unreadable') { window.close(); return; }
+    tabReadable = false;
+    refreshStatus();
   });
 
   fileButton.addEventListener('click', () => {
@@ -130,7 +91,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   enableToggle.addEventListener('change', async () => {
     await chrome.storage.local.set({ readerBuddyEnabled: enableToggle.checked });
-    refreshStatus();
+    await refreshStatus();
+    inspectTab();
   });
 
   optionsLink.addEventListener('click', (e) => {

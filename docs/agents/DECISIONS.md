@@ -235,3 +235,15 @@ Template:
   - Settings → Theme now also applies to the popup, Settings and reader page (`page-theme.js` sets `<html data-theme>`; `theme.css` follows it).
 - **Tests:** `background-routing.test.js` (cancel, refuse, badge, menus), `backend-selection.test.js` (unload), `extension.test.py` part 6 (real Chromium).
 - **Revisit when:** the user wants a separate "pause on this site" rather than a global off.
+
+## D-014: Put Reader Buddy into older tabs on demand (`scripting`), and drop `activeTab`
+<a id="d-014"></a>
+- **Date:** 2026-12-08 · **Status:** accepted (the user chose both, from the December audit)
+- **Context:** Audit finding F5. Tabs opened before the extension was installed, updated or reloaded have no content scripts until they're refreshed. In them, the popup's Read, the shortcuts and the right-click items did nothing, without any message. `activeTab` was redundant next to `<all_urls>`.
+- **Decision:**
+  - `manifest.json` gains `scripting` and loses `activeTab`.
+  - `ensurePageScripts(tab)` in `background_streaming.js` pings the tab, injects the manifest's own content-script list (`getManifest().content_scripts`) if nothing answers, and pings again. One injection per tab at a time.
+  - Every way to start a read goes through it: the popup (`inspectTab`, `readInTab`), the shortcuts and the right-click menu.
+  - Pages that can't be read (Chrome's own pages, the Web Store, `file://` without file access): the popup says so and disables Read. A shortcut opens the popup (`chrome.action.openPopup`), as the user chose; if Chrome refuses, the icon shows "!" for 4 s.
+  - Checked in real Chromium: after an extension reload, the old, cut-off scripts don't answer the ping; injecting fresh copies works, with one player and no errors (`extension.test.py` part 9).
+- **Revisit when:** Chrome changes how orphaned content scripts behave after an update (part 9 would catch it).

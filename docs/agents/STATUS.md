@@ -28,8 +28,9 @@ The user asked for a full audit: every feature working, no dead points. Agreed: 
   - [x] **1. `fix/pause` (F1, F6, F8).** `isStreamingMode` is renamed `isGenerating` and means only "the voice is still producing". Pause, resume and volume act on the player whenever it has audio. The dead non-streaming path (`'audio'`, `playAudio`, `currentAudio`) is removed. Tests: `player-controls.test.mjs` (10 checks; the old code fails 9), `extension.test.py` part 7.
   - [x] **2. `fix/background-tab` (F2).** `content.js` stops on `pagehide` instead of `visibilitychange`, so a read carries on in a background tab or a minimised window. No re-sync was needed: `word-sync.js` reads the player's real position every frame. Test: `page-lifecycle.test.mjs` (3 checks; the old code fails 2). The shared jsdom setup moved to `tests/extension/content-harness.mjs`. Headless Chromium never hides a tab (tried a new active tab and minimising), so the real-browser check is manual: the user switches tabs mid-read.
   - [x] **3. `fix/settings-sync` (F3).** Each setting has one setter in `widget-ui.js` (`applySpeed`, `applyVolume`, `applyVoice`, `applyTheme`, `applyContinue`, `applyCrossfading`, `applyStartDelay`), used by the player's controls and by `content.js`'s new `applyStoredPreferences`, which applies `readerBuddyPrefs` changes right away (speed and voice carry on from the current sentence). `savePreferences(patch)` merges only the changed keys. A page skips its own saves as they echo back, so a dragged slider doesn't jump backwards. Tests: `settings-sync.test.mjs` (9 checks, two tabs on one storage; the old code fails 8), `extension.test.py` part 8.
-  - [ ] **4. `fix/inject-on-demand` (F5, permissions).** Next action: ask the user about the "!" badge for shortcuts on pages that can't be read, then build `ensurePageScripts`.
-  - [ ] 5. `fix/audit-small` (F4, F7, F9) · 6. finish (delete `audit.test.py`, mark the audit doc, `test:release`).
+  - [x] **4. `fix/inject-on-demand` (F5, permissions; D-014).** `manifest.json`: `scripting` added, `activeTab` removed. The popup, shortcuts and right-click menu all go through `ensurePageScripts`, which injects the manifest's content scripts into a tab that lacks them. Unreadable pages: the popup says so; a shortcut opens the popup (the user's choice). Tests: `background-routing.test.js` (6 new checks), `extension.test.py` part 9 (real reload, then Read on the unrefreshed tab; the old code fails both checks). Docs: store listing, privacy.
+  - [ ] **5. `fix/audit-small` (F4, F7, F9).** Next action: `getSelectedText` answers with the live selection only. Keep the `showError` message (now used for "Right-click again"); remove `stopAudio` and `isHighlightingEnabled`.
+  - [ ] 6. finish (delete `audit.test.py`, mark the audit doc, `test:release`).
 
 ## Popup, on/off switch, lighter paper (2026-12-08, branch `feat/popup-and-switch`)
 
@@ -174,6 +175,7 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 
 ## Last verification
 
+- 2026-12-08, `fix/inject-on-demand`: `npm test` 35 files, 320 checks; `npm run test:browser` 36 files, 359 checks; 0 failed, 0 skipped.
 - 2026-12-08, `fix/settings-sync`: `npm test` 35 files, 314 checks; `npm run test:browser` 36 files, 350 checks; 0 failed, 0 skipped.
 - 2026-12-08, `fix/pause`: `npm test` 33 files, 302 checks; `npm run test:browser` 34 files, 335 checks; 0 failed, 0 skipped.
 - 2026-12-08, audit baseline: `npm run test:release`: 34 files, 335 checks, 0 failed, 0 skipped (voice test included). `tests/browser/audit.test.py`: 37 OK, 9 FAIL (the findings); with the real server running, `real_server` and `server_drop`: 7 of 7 OK.

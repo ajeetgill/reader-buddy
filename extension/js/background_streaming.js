@@ -71,18 +71,81 @@ async function openReader(tabId, src) {
   }
 }
 
-// "Read this page": reader tabs and web pages handle it; a PDF tab without a
-// content script (e.g. a file:// PDF) is opened in the reader directly
-function readPageInTab(tab) {
-  if (!tab || tab.id == null) return;
+// ---- Making sure a tab can be read (audit F5) ----
+// Pages open before Reader Buddy was installed, updated or reloaded have no
+// content scripts until they're refreshed. Rather than doing nothing there,
+// put the scripts in now (the `scripting` permission, D-014). The list comes
+// from the manifest, so it can't drift from what Chrome injects normally.
+const PAGE_SCRIPTS = (chrome.runtime.getManifest?.().content_scripts || [])[0] || { js: [], css: [] };
+const injecting = new Map();   // tabId -> the injection under way
+
+function pingTab(tabId) {
+  return Promise.resolve(chrome.tabs.sendMessage(tabId, { action: 'ping' }, { frameId: 0 }))
+    .then(reply => !!(reply && reply.pong)).catch(() => false);
+}
+
+// 'ready' (scripts were there), 'injected' (just put in) or 'unreadable'
+// (Chrome's own pages, the Web Store, file:// without file access, …)
+async function ensurePageScripts(tab) {
+  if (!tab || tab.id == null) return 'unreadable';
   if (isReaderUrl(tab.url)) rememberReaderTab(tab.id);
-  if (readerTabs.has(tab.id)) {
-    sendToTab(tab.id, { action: 'readPage' });
-    return;
+  if (readerTabs.has(tab.id)) return 'ready';
+  if (await pingTab(tab.id)) return 'ready';
+  if (!injecting.has(tab.id)) {
+    injecting.set(tab.id, (async () => {
+      try {
+        if (PAGE_SCRIPTS.css?.length) await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: PAGE_SCRIPTS.css });
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: PAGE_SCRIPTS.js });
+      } catch (error) {
+        console.log(`Reader Buddy can't run in tab ${tab.id}:`, error.message || error);
+        return 'unreadable';
+      }
+      return (await pingTab(tab.id)) ? 'injected' : 'unreadable';
+    })().finally(() => injecting.delete(tab.id)));
   }
-  chrome.tabs.sendMessage(tab.id, { action: 'readPage' }).catch(() => {
-    if (looksLikePdf(tab.url)) openReader(tab.id, tab.url);
-  });
+  return injecting.get(tab.id);
+}
+
+// A shortcut pressed where nothing can be read: open the popup, which says
+// why (the user's choice, 2026-12-08). If Chrome won't open it, show "!" on
+// the icon for a few seconds with the reason in its tooltip.
+async function explainUnreadable(tab) {
+  try {
+    await chrome.action.openPopup(tab && tab.windowId != null ? { windowId: tab.windowId } : undefined);
+    return;
+  } catch {}
+  chrome.action?.setBadgeText?.({ text: '!', tabId: tab.id })?.catch?.(() => {});
+  chrome.action?.setTitle?.({ title: "Reader Buddy can't read this page", tabId: tab.id })?.catch?.(() => {});
+  setTimeout(() => {
+    chrome.action?.setBadgeText?.({ text: extensionOn ? '' : 'OFF', tabId: tab.id })?.catch?.(() => {});
+    chrome.action?.setTitle?.({ title: '', tabId: tab.id })?.catch?.(() => {});
+  }, 4000);
+}
+
+// "Read this page": reader tabs and web pages handle it; a PDF tab Reader
+// Buddy can't run in (e.g. a file:// PDF) is opened in the reader directly.
+// Resolves to 'reading', 'opened-reader' or 'unreadable'.
+async function readPageInTab(tab) {
+  if (!tab || tab.id == null) return 'unreadable';
+  const state = await ensurePageScripts(tab);
+  if (state === 'unreadable') {
+    if (looksLikePdf(tab.url)) { openReader(tab.id, tab.url); return 'opened-reader'; }
+    return 'unreadable';
+  }
+  Promise.resolve(sendToTab(tab.id, { action: 'readPage' })).catch(() => {});
+  return 'reading';
+}
+
+// The selection if there is one, otherwise the page (the popup's Read button)
+async function readInTab(tab) {
+  const state = await ensurePageScripts(tab);
+  if (state === 'unreadable') return readPageInTab(tab);
+  const reply = await Promise.resolve(sendToTab(tab.id, { action: 'getSelectedText' })).catch(() => null);
+  if (reply && reply.text) {
+    Promise.resolve(sendToTab(tab.id, { action: 'readSelectedText' })).catch(() => {});
+    return 'reading';
+  }
+  return readPageInTab(tab);
 }
 
 // The popup's on/off switch: while off, don't look for the server at all
@@ -425,6 +488,16 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (!sender.tab) return;
     if (!onOffKnown) { onOffReady.push(() => startReadRequest(request, sender)); return; }
     startReadRequest(request, sender);
+  } else if (request.action === 'inspectTab' || request.action === 'readInTab') {
+    // The popup: can this tab be read, and is text selected? / Read it.
+    chrome.tabs.get(request.tabId).then(async (tab) => {
+      if (request.action === 'readInTab') return sendResponse({ result: await readInTab(tab) });
+      const state = await ensurePageScripts(tab);
+      if (state === 'unreadable') return sendResponse({ readable: looksLikePdf(tab.url), selection: false });
+      const reply = await Promise.resolve(sendToTab(tab.id, { action: 'getSelectedText' })).catch(() => null);
+      sendResponse({ readable: true, selection: !!(reply && reply.text) });
+    }).catch(() => sendResponse({ readable: false, selection: false }));
+    return true; // respond asynchronously
   } else if (request.action === 'getVoices') {
     // The backend's voice list (null if it can't say within a few seconds)
     activeBackend().getVoices().then(voices => sendResponse({ voices: voices || null }));
@@ -591,12 +664,14 @@ async function cleanupOldVoiceStorage() {
 cleanupOldVoiceStorage().catch(error => console.warn('Built-in voice: could not free old storage:', error));
 
 // Handle keyboard shortcut commands
-chrome.commands.onCommand.addListener((command, tab) => {
-  if (tab && isReaderUrl(tab.url)) rememberReaderTab(tab.id);
-  if (command === 'read-selection' && tab?.id) {
-    Promise.resolve(sendToTab(tab.id, { action: 'readSelectedText' })).catch(() => {});
-  } else if (command === 'read-page' && tab?.id) {
-    readPageInTab(tab);
+chrome.commands.onCommand.addListener(async (command, tab) => {
+  if (!tab || tab.id == null || !extensionOn) return;   // switched off: shortcuts do nothing
+  if (command === 'read-selection') {
+    const state = await ensurePageScripts(tab);
+    if (state === 'unreadable') explainUnreadable(tab);
+    else Promise.resolve(sendToTab(tab.id, { action: 'readSelectedText' })).catch(() => {});
+  } else if (command === 'read-page') {
+    if (await readPageInTab(tab) === 'unreadable') explainUnreadable(tab);
   }
 });
 
@@ -609,14 +684,18 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     'reader-buddy-read-page': 'readPage'
   }[info.menuItemId];
   if (!action) return;
-  if (isReaderUrl(tab.url)) rememberReaderTab(tab.id);
   if (action === 'readPage') {
     readPageInTab(tab);
     return;
   }
-  Promise.resolve(sendToTab(tab.id, { action }, { frameId: info.frameId || 0 })).catch(error => {
-    console.error('Failed to send message to content script:', error);
-  });
+  ensurePageScripts(tab).then(state => {
+    if (state === 'unreadable') return;
+    // Just put in: the page didn't see the right-click, so it doesn't know where "here" is
+    const message = state === 'injected' && action === 'readFromHere'
+      ? { action: 'showError', message: 'Right-click again to read from there.' }
+      : { action };
+    return Promise.resolve(sendToTab(tab.id, message, { frameId: info.frameId || 0 }));
+  }).catch(error => console.error('Failed to send message to content script:', error));
 });
 
 // Export for debugging

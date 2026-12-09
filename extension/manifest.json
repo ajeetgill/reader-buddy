@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "description": "Natural text-to-speech for Chrome that runs on your own computer",
   "permissions": [
-    "activeTab",
+    "scripting",
     "storage",
     "contextMenus",
     "alarms",

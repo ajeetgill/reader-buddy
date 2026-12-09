@@ -30,7 +30,15 @@ The user asked for a full audit: every feature working, no dead points. Agreed: 
   - [x] **3. `fix/settings-sync` (F3).** Each setting has one setter in `widget-ui.js` (`applySpeed`, `applyVolume`, `applyVoice`, `applyTheme`, `applyContinue`, `applyCrossfading`, `applyStartDelay`), used by the player's controls and by `content.js`'s new `applyStoredPreferences`, which applies `readerBuddyPrefs` changes right away (speed and voice carry on from the current sentence). `savePreferences(patch)` merges only the changed keys. A page skips its own saves as they echo back, so a dragged slider doesn't jump backwards. Tests: `settings-sync.test.mjs` (9 checks, two tabs on one storage; the old code fails 8), `extension.test.py` part 8.
   - [x] **4. `fix/inject-on-demand` (F5, permissions; D-014).** `manifest.json`: `scripting` added, `activeTab` removed. The popup, shortcuts and right-click menu all go through `ensurePageScripts`, which injects the manifest's content scripts into a tab that lacks them. Unreadable pages: the popup says so; a shortcut opens the popup (the user's choice). Tests: `background-routing.test.js` (6 new checks), `extension.test.py` part 9 (real reload, then Read on the unrefreshed tab; the old code fails both checks). Docs: store listing, privacy.
   - [x] **5. `fix/audit-small` (F4, F7, F9).** F4: `getSelectedText` answers with the live selection only (the player keeps its cache for its own Play). F7: the `stopAudio` message case and `isHighlightingEnabled` are removed; `showError` stays (fix 4 uses it). The audit's message sweep shows no orphans now. F9: notices carry `data-theme` from `getTheme()`, and `content.css` keys their dark colours on it. Tests: `selection-and-notices.test.mjs` (4 checks; the old code fails 3), `extension.test.py` part 8 (computed colour in Chromium).
-  - [ ] **6. Finish.** IN PROGRESS. Next action: delete `tests/browser/audit.test.py`, mark each finding fixed in `audit-2026-12.md`, run `npm run test:release` and the real-server checks.
+  - [x] **6. Finish.** Each finding is marked fixed in `audit-2026-12.md`. The audit probe was going to be deleted, but most of its checks live nowhere else, so it is kept as `tests/browser/features.test.py` (45 checks) and run by `npm run test:browser`; `real_server`/`server_drop` are run by hand, because `server_drop` stops the server.
+- [ ] **Next action:** the user reloads the extension and checks in Chrome:
+  1. Pause mid-paragraph: it stays paused, and Play continues from there.
+  2. Start a read, switch tabs for 10 s, come back: still reading, with the highlight on the right word (headless can't test this).
+  3. Change speed in Settings while a page reads: the page picks it up.
+  4. In a tab opened before the reload, Read works without a refresh. On the new tab page, Alt+Shift+P opens the popup.
+  5. Theme Dark: the notices are dark too.
+
+  Then merge, with the user's OK. The branches stack `main` ← `feat/popup-and-switch` ← `audit/2026-12` ← `fix/pause` ← … ← `fix/audit-small`, so merging `fix/audit-small` brings in everything.
 
 ## Popup, on/off switch, lighter paper (2026-12-08, branch `feat/popup-and-switch`)
 
@@ -175,6 +183,7 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 
 ## Last verification
 
+- 2026-12-08, all audit fixes: `npm run test:release`: 39 files, 422 checks, 0 failed, 0 skipped (voice test included; `features.test.py` 45 checks). With the real server running, `features.test.py real_server server_drop`: 7 of 7 (Kokoro, Supertonic, Automatic, server stopping mid-read).
 - 2026-12-08, `fix/audit-small`: `npm test` 36 files, 324 checks; `npm run test:browser` 37 files, 364 checks; 0 failed, 0 skipped.
 - 2026-12-08, `fix/inject-on-demand`: `npm test` 35 files, 320 checks; `npm run test:browser` 36 files, 359 checks; 0 failed, 0 skipped.
 - 2026-12-08, `fix/settings-sync`: `npm test` 35 files, 314 checks; `npm run test:browser` 36 files, 350 checks; 0 failed, 0 skipped.

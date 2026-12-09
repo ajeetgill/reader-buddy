@@ -1,10 +1,13 @@
-# Audit probes (2026-12 feature audit, docs/agents/audit-2026-12.md).
-# Real Chromium with the extension and the stand-in engine (no voice files).
-# Each line is one feature check: OK, or FAIL with what was seen. FAIL lines
-# are audit findings; checks move into extension.test.py as they are fixed.
+# Every feature, end to end, in real Chromium with the extension and the
+# stand-in engine (no voice files). Started as the December 2026 audit's
+# probes (docs/agents/audit-2026-12.md); kept as a regression suite and run
+# by `npm run test:browser`. One line per feature: OK, or FAIL with what was
+# seen.
 #
-#   ~/.venvs/rb-tests/bin/python tests/browser/audit.test.py
-# Port 8125 must be free. Not part of run-all.mjs yet.
+#   ~/.venvs/rb-tests/bin/python tests/browser/features.test.py [probe …]
+# Port 8125 must be free. real_server and server_drop need the real local
+# server running (backend/start_streaming.sh) and are skipped without it;
+# server_drop stops that server.
 import asyncio, os, shutil, subprocess, sys, tempfile
 from playwright.async_api import async_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -227,7 +230,8 @@ async def background_tab(p, ext):
         await page.bring_to_front(); await asyncio.sleep(0.3)
         state = await page.evaluate("({ open: !!document.querySelector('.reader-buddy-widget'), label: document.querySelector('.btn-play-pause')?.getAttribute('aria-label') })")
         if hidden != 'hidden':
-            print(f'INCONCLUSIVE switching tabs: headless Chrome left the page {hidden}; check by hand (content.js stops on visibilitychange)')
+            # Headless Chromium never hides a tab; page-lifecycle.test.mjs covers the logic
+            print(f'skip background_tab: headless Chrome left the page {hidden}')
             return
         report(state['open'] and state['label'] == 'Pause',
                f'switching to another tab keeps reading (page was {hidden}; after: {state})')
@@ -351,17 +355,21 @@ async def popup(p, ext):
     try:
         ext_id = sw.url.split('/')[2]
         await page.bring_to_front()
-        # The popup's tab query sees the popup page itself when opened as a tab, so check its parts directly
-        pop = await ctx.new_page()
-        await pop.goto(f'chrome-extension://{ext_id}/popup.html'); await asyncio.sleep(0.8)
+        # Opened as a tab, the popup's "active tab" would be itself: aim it at the article
+        async def open_popup():
+            pop = await ctx.new_page()
+            await pop.add_init_script(f"""{{ const query = chrome.tabs.query.bind(chrome.tabs);
+                chrome.tabs.query = async (q) => (await query({{}})).filter(t => (t.url || '').startsWith('http://localhost:{PORT}/article')).slice(0, 1); }}""")
+            await pop.goto(f'chrome-extension://{ext_id}/popup.html'); await asyncio.sleep(0.8)
+            return pop
+        pop = await open_popup()
         st = await pop.evaluate("document.getElementById('status').textContent")
         report('ready' in st.lower() or 'built-in' in st.lower(), f'popup: shows the voice status ({st!r})')
         async with ctx.expect_page() as newp:
             await pop.locator('#open-file').click()
         opened = await newp.value
         report('reader.html' in opened.url, f'popup: Open a file… opens the reader page ({opened.url[-30:]})')
-        pop = await ctx.new_page()
-        await pop.goto(f'chrome-extension://{ext_id}/popup.html'); await asyncio.sleep(0.5)
+        pop = await open_popup()
         async with ctx.expect_page() as newp:
             await pop.locator('#open-options').click()
         opt = await newp.value
@@ -474,7 +482,8 @@ async def main():
                         report(False, f'{probe.__name__} stopped: {type(e).__name__}: {str(e).splitlines()[0][:160]}')
         finally:
             server.terminate()
-    print(f'\n{results.count(True)} OK, {results.count(False)} FAIL')
+    print(f'\n{results.count(True)} passed, {results.count(False)} failed')
+    sys.exit(1 if results.count(False) else 0)
 
 if __name__ == '__main__':
     asyncio.run(main())

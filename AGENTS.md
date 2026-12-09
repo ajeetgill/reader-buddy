@@ -96,7 +96,7 @@ It runs the fast Node tests. It also refuses a commit that changes `extension/`,
 | What | Command |
 |------|---------|
 | Fast tests (extension, PDF, server) | `cd tests && npm install && npm test` |
-| Also the real-Chromium test (fake engine) | `cd tests && npm run test:browser` (needs Python Playwright) |
+| Also the real-Chromium tests (fake engine): `extension.test.py` and every feature end to end, `features.test.py` | `cd tests && npm run test:browser` (needs Python Playwright) |
 | Fetch or check the voice files (once after cloning; about 331 MB) | `node tools/fetch-model.mjs` (`--verify` only checks) |
 | Real voice quality (needs the voice files; runs with the network blocked) | `cd tests && npm run test:voice` |
 | Everything, before a release | `cd tests && npm run test:release` |

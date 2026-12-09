@@ -1,6 +1,6 @@
 // Runs every Reader Buddy test and prints one summary.
 //   npm test                 extension, PDF and server tests
-//   npm run test:browser     also the real-Chromium test (needs Playwright)
+//   npm run test:browser     also the real-Chromium tests (needs Playwright)
 //   npm run test:fast        only the extension and PDF tests (no Python, no ports;
 //                            the pre-commit hook runs this)
 //   npm run test:voice       only the real-voice quality check (real model on WebGPU;
@@ -47,6 +47,11 @@ if (!fast && !voiceOnly) {
   add('server', 'missing-or-crashing.test.py (crash)', python, [server('missing-or-crashing.test.py'), 'crash'], { FAKE_ST_FAIL: '1' });
 }
 if (withBrowser) add('browser', 'extension.test.py', browserPython, [path.join(HERE, 'browser', 'extension.test.py'), python]);
+// Every feature end to end. Not real_server/server_drop: they need a real
+// server, and server_drop stops it (run them by hand, see the file's header).
+if (withBrowser) add('browser', 'features.test.py', browserPython, [path.join(HERE, 'browser', 'features.test.py'),
+  'player_controls', 'selection_state', 'settings_sync', 'background_tab', 'read_paths', 'replay_cache',
+  'engine_recovery', 'server_choice', 'reader_page', 'popup'], {}, 900000);
 // The first run downloads the model, so allow it time on a slow connection
 if (withVoice) add('voice', 'voice-quality.test.py', browserPython, [path.join(HERE, 'browser', 'voice-quality.test.py')], {}, 1200000);
 

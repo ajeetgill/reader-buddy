@@ -2,7 +2,7 @@
 
 > **Update this file at the start and end of every work session** (see AGENTS.md). Keep it short and current. Move finished detail to git history and settled questions to DECISIONS.md.
 
-- **Last updated:** 2026-12-08 · Claude Code · the audit fixes, popup theme and old-tab fix are merged into local `main` (not pushed)
+- **Last updated:** 2026-12-08 · Claude Code · audit fixes, popup theme, old-tab fix and clean-up merged into `main` and pushed
 - **Current goal (second round, the user's feedback of 2026-11-28):**
   - Fix the replay-cache error.
   - Remove the system-voice fallback: the user doesn't want it.
@@ -48,7 +48,8 @@ The user asked for the "Noticed, not done" clean-up, then a push to `main`. Deci
 - [x] **3. `showStatus` builds its notice from elements, with the message as `textContent`.** Test: `selection-and-notices.test.mjs` (a message with an `<img>` shows as text; the old code made a real image).
 - [x] **4. Saved audio is labelled per site.** The player's settings row reads "Saved audio on this site"; its Clear button's tooltip and accessible name say "Clear the audio saved on this site"; `docs/privacy.md` explains that each site keeps its own.
 - [x] **5. The old manual tests are deleted:** `crossfade-test-framework.js`, `crossfade-test-runner.html`, `performance-validation.js`, `crossfading-test-plan.md`, `educational-comments-validation.md` (about 2,300 lines; nothing ran them; crossfading is covered by `audio-transitioner.test.js` and the player tests).
-- [ ] **6. IN PROGRESS:** `showStatus` with `textContent`, 4 "Clear this site's audio", 5 delete the old manual tests, 6 screenshots before and after (`cleanup-before` taken), tests, merge, push.
+- [x] **6. Checked and pushed.** `npm test` 36 files, 325 checks; `npm run test:browser` 38 files, 411 checks; 0 failed, 0 skipped. Screenshots `cleanup-before` vs `cleanup-after`: 11 of 14 byte-identical, the other 3 differ only in the moving word box and clock; the renamed row checked with Advanced open. The class sweep finds no unused selectors in `content.css`. `main` fast-forwarded to `chore/cleanup` and pushed to `origin` (the user asked, 2026-12-08).
+- **Next:** the roadmap below; first candidate is the Chrome Web Store release. The merged local branches (`feat/popup-and-switch`, `audit/2026-12`, `fix/*`, `chore/cleanup`) can be deleted.
 
 ## After the user's check (2026-12-08)
 
@@ -203,6 +204,7 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 
 ## Last verification
 
+- 2026-12-08, `chore/cleanup`: `npm test` 36 files, 325 checks; `npm run test:browser` 38 files, 411 checks; 0 failed, 0 skipped.
 - 2026-12-08, `fix/old-tabs`: `npm test` 36 files, 324 checks; `npm run test:browser` 38 files, 410 checks; 0 failed, 0 skipped.
 - 2026-12-08, all audit fixes: `npm run test:release`: 39 files, 422 checks, 0 failed, 0 skipped (voice test included; `features.test.py` 45 checks). With the real server running, `features.test.py real_server server_drop`: 7 of 7 (Kokoro, Supertonic, Automatic, server stopping mid-read).
 - 2026-12-08, `fix/audit-small`: `npm test` 36 files, 324 checks; `npm run test:browser` 37 files, 364 checks; 0 failed, 0 skipped.
@@ -239,7 +241,7 @@ The full plan, with the evaluation findings, is in [`plans/2026-11-28-voice-qual
 
 ## Noticed, not done
 
-- `content.css` still carries old rules for classes no code uses any more (`rb-sentence*`, `rb-simple-sentence`, `rb-word-current`, `control-group`, `audio-controls`, `reader-buddy-floating-button`, `rb-progress-overlay` and more). Clearing them out would let the D-010 overrides fold into the rules.
+- `content.css`'s D-010 "Clothbound theme" section still overrides older base rules instead of replacing them. Folding the overrides into the rules would shorten the file; it's a restyle, so compare screenshots before and after.
 
 
 ## Roadmap (after the current goal)

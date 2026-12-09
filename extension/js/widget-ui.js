@@ -631,12 +631,16 @@ function showStatus(message) {
   const statusDiv = ownElement(document.createElement('div'));
   statusDiv.id = 'reader-buddy-status';
   statusDiv.setAttribute('data-theme', getTheme());
-  statusDiv.innerHTML = `
-    <div style="display:flex;align-items:center;gap:8px">
-      <div class="reader-buddy-spinner"></div>
-      <span>${message}</span>
-    </div>
-  `;
+  // Built from elements, with the message as text: one message carries the
+  // local server's engine name, which must not be read as HTML
+  const row = document.createElement('div');
+  row.style.cssText = 'display:flex;align-items:center;gap:8px';
+  const spinner = document.createElement('div');
+  spinner.className = 'reader-buddy-spinner';
+  const text = document.createElement('span');
+  text.textContent = message;
+  row.append(spinner, text);
+  statusDiv.appendChild(row);
   document.body.appendChild(statusDiv);
 }
 

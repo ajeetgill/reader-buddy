@@ -37,4 +37,13 @@ process.on('unhandledRejection', () => {});
   light.E("showError('x')");
   console.log(ok(light.d.querySelector('.reader-buddy-error')?.getAttribute('data-theme') === 'light'), 'with Auto on a light system, they are light');
 }
+// A status message is shown as text, never as HTML
+{
+  const { d, E } = await openPage();
+  await sleep(30);
+  E(`showStatus('<img src=x onerror="window.rbInjected=1">Kokoro goes up to 2×')`);
+  const status = d.getElementById('reader-buddy-status');
+  console.log(ok(status && !status.querySelector('img') && status.textContent.includes('<img src=x') && status.querySelector('.reader-buddy-spinner')),
+    `a status message is shown as text, with its spinner (${JSON.stringify(status?.textContent.trim().slice(0, 30))})`);
+}
 process.exit(0);

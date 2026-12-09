@@ -2,7 +2,7 @@
 
 > **Update this file at the start and end of every work session** (see AGENTS.md). Keep it short and current. Move finished detail to git history and settled questions to DECISIONS.md.
 
-- **Last updated:** 2026-12-08 · Claude Code · stacked fix branches on `audit/2026-12` (`fix/pause` … `fix/old-tabs`); nothing merged
+- **Last updated:** 2026-12-08 · Claude Code · the audit fixes, popup theme and old-tab fix are merged into local `main` (not pushed)
 - **Current goal (second round, the user's feedback of 2026-11-28):**
   - Fix the replay-cache error.
   - Remove the system-voice fallback: the user doesn't want it.
@@ -48,7 +48,7 @@ The user checked the audit fixes in Chrome: 1 (pause), 2 (background tab) and 3 
   - `js/page-copy.js` (first content script): each copy marks what it adds, removes other copies' elements (at start and with a MutationObserver), and a cut-off copy ignores selections and Alt+click.
   - `refreshOpenTabs()` in `onInstalled` (install or update) puts the new scripts into every open web tab straight away, so selecting text there shows a working player.
   - Tests: `extension.test.py` part 9 now uses the player before the reload, and checks the clock really moves (a cut-off player flips its button to Pause anyway). Its text in the second tab is new, because the site's replay cache can play an old read without the extension. The old code fails both checks (2 players, nothing reads).
-- [ ] **Next action:** the user reloads the extension and checks 4 and 5 again: in a tab open before the reload (with or without the player), select text and press Play, or use the popup's Read; and the popup's Dark button darkens the player and notices. Then merge `fix/old-tabs` into `main`, with the user's OK.
+- [x] The user checked 4 and 5 again in Chrome: "ok works". `main` fast-forwarded to `fix/old-tabs` (2026-12-08), 10 commits ahead of `origin/main`, **not pushed**. The branches `feat/popup-and-switch`, `audit/2026-12`, `fix/*` are merged and can be deleted.
 
 ## Popup, on/off switch, lighter paper (2026-12-08, branch `feat/popup-and-switch`)
 

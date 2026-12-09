@@ -13,7 +13,8 @@
 #  7. Pause after the voice has finished generating: the audio, clock and
 #     highlight stop, and Play carries on from there (audit F1)
 #  8. the Settings page reaches an open player right away, and the player
-#     saving a change keeps what Settings saved (audit F3)
+#     saving a change keeps what Settings saved (audit F3); notices follow
+#     Settings → Theme (audit F9)
 #  9. a tab opened before the extension was reloaded: the popup's Read puts
 #     Reader Buddy in and reads, with no refresh (audit F5); Chrome's own
 #     pages say they can't be read
@@ -338,6 +339,11 @@ async def settings_reach_open_pages(p, ext):
         theme = await page.evaluate("document.querySelector('.reader-buddy-widget')?.getAttribute('data-theme')")
         speed = await page.evaluate("document.querySelector('.speed-slider')?.value")
         print(ok(theme == 'dark' and speed == '1.5'), f'Settings reach the open player without a reload (theme {theme}, speed {speed})')
+        await page.emulate_media(color_scheme='light')
+        tid = await sw.evaluate("chrome.tabs.query({ url: 'http://localhost:8123/*' }).then(([t]) => t.id)")
+        await sw.evaluate("(id) => chrome.tabs.sendMessage(id, { action: 'showError', message: 'Test notice' })", tid); await asyncio.sleep(0.3)
+        bg = await page.evaluate("getComputedStyle(document.querySelector('.reader-buddy-error')).backgroundColor")
+        print(ok(bg == 'rgb(23, 29, 25)'), f'with Theme Dark on a light system, notices are dark too ({bg})')
         await page.locator('.volume-slider-compact').fill('0.6'); await asyncio.sleep(0.5)
         prefs = await sw.evaluate("chrome.storage.local.get('readerBuddyPrefs').then(r => r.readerBuddyPrefs || {})")
         print(ok(prefs.get('volume') == 0.6 and prefs.get('speed') == 1.5 and prefs.get('theme') == 'dark'),

@@ -33,7 +33,6 @@ let visualFeedbackManager = null;
 let streamingPlayer = null;
 let audioCache = null;
 let currentStreamCache = null;
-let isHighlightingEnabled = true;
 let currentPlayingContainer = null;
 let isGenerating = false;   // the voice is still producing the current read (playback may run longer)
 let isBackendConnected = false;
@@ -320,11 +319,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       }
       break;
     case 'ping':              sendResponse({ pong: true }); break;   // the service worker checking the scripts are here
-    case 'stopAudio':         stopAudio();                 break;
     case 'showError':         showError(request.message);  break;
     case 'getSelectedText': {
-      const text = selectedTextCache || window.getSelection().toString().trim();
-      sendResponse({ text });
+      // Only what is selected now: the cache keeps a selection that was read
+      // (so the player's Play can read it again), but the popup asks about
+      // the page as it is (audit F4)
+      sendResponse({ text: window.getSelection().toString().trim() });
       break;
     }
     case 'readSelectedText': {

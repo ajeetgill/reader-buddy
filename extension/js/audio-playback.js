@@ -180,7 +180,6 @@ function cleanupHighlighting() {
     currentPlayingContainer.classList.remove('rb-text-interactive', 'rb-playing', 'rb-text-synced');
     currentPlayingContainer = null;
   }
-  isHighlightingEnabled = true;
 }
 
 function cleanupAllSystems() {

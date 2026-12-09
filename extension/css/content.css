@@ -1911,9 +1911,9 @@ rb-word-box.rb-word-box {
 }
 .reader-buddy-error { border-left: 4px solid #2C4A3A; color: #1D2520; }
 .reader-buddy-spinner { border-color: rgba(29, 37, 32, 0.2); border-top-color: #2C4A3A; }
-@media (prefers-color-scheme: dark) {
-  #reader-buddy-status,
-  .reader-buddy-error { background: #171D19; color: #E4E9E2; border-color: #3A463F; }
-  .reader-buddy-error { border-left-color: #8FC0A2; color: #E4E9E2; }
-  .reader-buddy-spinner { border-color: rgba(228, 233, 226, 0.2); border-top-color: #8FC0A2; }
-}
+/* Dark when the player is: widget-ui.js sets data-theme from Settings → Theme
+   (Auto follows the system), so a Dark choice on a light system matches */
+#reader-buddy-status[data-theme="dark"],
+.reader-buddy-error[data-theme="dark"] { background: #171D19; color: #E4E9E2; border-color: #3A463F; }
+.reader-buddy-error[data-theme="dark"] { border-left-color: #8FC0A2; color: #E4E9E2; }
+#reader-buddy-status[data-theme="dark"] .reader-buddy-spinner { border-color: rgba(228, 233, 226, 0.2); border-top-color: #8FC0A2; }

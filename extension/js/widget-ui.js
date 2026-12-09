@@ -619,6 +619,7 @@ function showError(message) {
   hideStatus();   // an error ends whatever "Generating speech..." was waiting for
   const errorDiv = document.createElement('div');
   errorDiv.className = 'reader-buddy-error';
+  errorDiv.setAttribute('data-theme', getTheme());   // Settings → Theme, like the player (audit F9)
   errorDiv.textContent = message;
   document.body.appendChild(errorDiv);
   setTimeout(() => errorDiv.remove(), 5000);
@@ -629,6 +630,7 @@ function showStatus(message) {
   hideStatus();
   const statusDiv = document.createElement('div');
   statusDiv.id = 'reader-buddy-status';
+  statusDiv.setAttribute('data-theme', getTheme());
   statusDiv.innerHTML = `
     <div style="display:flex;align-items:center;gap:8px">
       <div class="reader-buddy-spinner"></div>

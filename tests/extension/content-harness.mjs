@@ -75,7 +75,8 @@ export async function openPage({ store = makeStore(), tabId = 42 } = {}) {
   const w = dom.window, d = w.document;
   await sleep(50);
   const E = (js) => w.eval(js);
-  const deliver = (m) => listeners.forEach(f => f({ ...m, readerTabId: tabId }, {}, () => {}));
+  // Send a message to the page as the service worker would; returns the page's reply, if any
+  const deliver = (m) => { let reply; listeners.forEach(f => f({ ...m, readerTabId: tabId }, {}, (r) => { reply = r; })); return reply; };
 
   // Open `text` in the reader page and read it: the voice "generates" it all
   // at once (one chunk of `seconds`, one second per word), then finishes.

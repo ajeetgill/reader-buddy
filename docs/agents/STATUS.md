@@ -44,7 +44,8 @@ The user asked for a full audit: every feature working, no dead points. Agreed: 
 
 The user asked for the "Noticed, not done" clean-up, then a push to `main`. Decided: remove the top bar and the unused visual-feedback code; "Clear cache" says it clears this site's audio; delete the old crossfading manual tests. Plan: `~/.claude/plans/i-want-you-to-golden-hummingbird-…md`.
 - [x] **1. `visual-feedback.js` removed.** It drew an off-palette indigo bar at the top of pages that followed the scroll and the reading progress in turn; its other methods were never called. `currentPlayingContainer`, never set, is gone too. `page-copy.js` keeps the old class names so it still clears them from tabs open across the update.
-- [ ] **2. IN PROGRESS: unused CSS in `content.css`.** Then 3 `showStatus` with `textContent`, 4 "Clear this site's audio", 5 delete the old manual tests, 6 screenshots before and after (`cleanup-before` taken), tests, merge, push.
+- [x] **2. Unused CSS removed from `content.css`** (1,919 → 1,424 lines): the old sentence and word highlight classes, the floating button, control groups, mini progress bars, the visual-feedback styles, and 8 `@keyframes` nothing uses. Found with a sweep of each class or id against `js/**` and the HTML pages; removed only whole rules whose every selector is dead, or the dead selectors of a list. Screenshots against `main`: 12 of 14 byte-identical; the other 2 differ only in where the moving word box and clock had got to.
+- [ ] **3. IN PROGRESS: `showStatus` with `textContent`.** Then `showStatus` with `textContent`, 4 "Clear this site's audio", 5 delete the old manual tests, 6 screenshots before and after (`cleanup-before` taken), tests, merge, push.
 
 ## After the user's check (2026-12-08)
 

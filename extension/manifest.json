@@ -30,7 +30,6 @@
         "js/audio-cache-manager.js",
         "js/audio-transitioner.js",
         "js/streaming-audio-player.js",
-        "js/visual-feedback.js",
         "js/voices.js",
         "js/widget-ui.js",
         "js/word-sync.js",

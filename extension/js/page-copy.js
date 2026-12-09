@@ -12,7 +12,10 @@
 
 const RB_COPY = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
-// Every element a Reader Buddy copy adds directly to the page
+// Every element a Reader Buddy copy adds directly to the page. The last
+// three are no longer made (visual-feedback.js was removed in December
+// 2026), but copies from older versions can still leave them in tabs open
+// across an update, so keep them here.
 const RB_PAGE_ELEMENTS = '.reader-buddy-widget, #reader-buddy-status, .reader-buddy-error, rb-word-layer, '
   + '.rb-reading-progress, .rb-streaming-status, .rb-floating-status';
 

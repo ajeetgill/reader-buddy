@@ -29,11 +29,9 @@ let isDraggingProgress = false; // the user is dragging the progress bar handle
 let wordSync = null;          // real-timing word highlighter (word-sync.js)
 let lastSelectionRange = null; // range of the text the user last selected
 let pendingReadRange = null;   // range to read next (set when resuming after a speed change)
-let visualFeedbackManager = null;
 let streamingPlayer = null;
 let audioCache = null;
 let currentStreamCache = null;
-let currentPlayingContainer = null;
 let isGenerating = false;   // the voice is still producing the current read (playback may run longer)
 let isBackendConnected = false;
 
@@ -145,11 +143,6 @@ function stopDragging() {
 function initializeHighlightingSystem() {
   if (!wordSync && window.WordSync) {
     wordSync = new WordSync();
-  }
-
-  if (!visualFeedbackManager) {
-    visualFeedbackManager = new VisualFeedbackManager();
-    visualFeedbackManager.initialize();
   }
 
   if (!streamingPlayer) {

@@ -28,7 +28,6 @@ function updateProgressDisplay(percent, currentTime, duration) {
   if (currentTimeEl)  currentTimeEl.textContent = formatTime(currentTime);
   if (durationEl && duration !== undefined) durationEl.textContent = duration === null ? '--:--' : formatTime(duration);
   if (progressBar)    progressBar.setAttribute('aria-valuenow', Math.round(percent));
-  if (visualFeedbackManager) visualFeedbackManager.updateProgress(percent);
 }
 
 function updateStreamingProgress(progress) {
@@ -176,15 +175,10 @@ function setAudioState(newState) {
 
 function cleanupHighlighting() {
   if (wordSync) wordSync.cleanup();
-  if (currentPlayingContainer) {
-    currentPlayingContainer.classList.remove('rb-text-interactive', 'rb-playing', 'rb-text-synced');
-    currentPlayingContainer = null;
-  }
 }
 
 function cleanupAllSystems() {
   cleanupHighlighting();
-  if (visualFeedbackManager) visualFeedbackManager.cleanup();
 }
 
 // ---- Playback controls ----
@@ -324,7 +318,6 @@ function stopAudio() {
   chunkQueueIndex = 0;
   stopAudioOnly();
   hideStatus();
-  if (visualFeedbackManager) visualFeedbackManager.hideProgressBar();
   cleanupHighlighting();
 }
 
@@ -404,7 +397,6 @@ function onChunkEnded() {
     audioState = AudioState.STOPPED;
     updatePlayPauseButton();
     cleanupHighlighting();
-    if (visualFeedbackManager) visualFeedbackManager.hideProgressBar();
   }
 }
 

@@ -40,6 +40,12 @@ The user asked for a full audit: every feature working, no dead points. Agreed: 
 
   Then merge, with the user's OK. The branches stack `main` ← `feat/popup-and-switch` ← `audit/2026-12` ← `fix/pause` ← … ← `fix/audit-small`, so merging `fix/audit-small` brings in everything.
 
+## Clean-up (2026-12-08, branch `chore/cleanup`)
+
+The user asked for the "Noticed, not done" clean-up, then a push to `main`. Decided: remove the top bar and the unused visual-feedback code; "Clear cache" says it clears this site's audio; delete the old crossfading manual tests. Plan: `~/.claude/plans/i-want-you-to-golden-hummingbird-…md`.
+- [x] **1. `visual-feedback.js` removed.** It drew an off-palette indigo bar at the top of pages that followed the scroll and the reading progress in turn; its other methods were never called. `currentPlayingContainer`, never set, is gone too. `page-copy.js` keeps the old class names so it still clears them from tabs open across the update.
+- [ ] **2. IN PROGRESS: unused CSS in `content.css`.** Then 3 `showStatus` with `textContent`, 4 "Clear this site's audio", 5 delete the old manual tests, 6 screenshots before and after (`cleanup-before` taken), tests, merge, push.
+
 ## After the user's check (2026-12-08)
 
 The user checked the audit fixes in Chrome: 1 (pause), 2 (background tab) and 3 (Settings reach pages) work. Two problems:

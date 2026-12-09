@@ -40,6 +40,11 @@ The user asked for a full audit: every feature working, no dead points. Agreed: 
 
   Then merge, with the user's OK. The branches stack `main` ← `feat/popup-and-switch` ← `audit/2026-12` ← `fix/pause` ← … ← `fix/audit-small`, so merging `fix/audit-small` brings in everything.
 
+## After the user's check (2026-12-08)
+
+The user checked the audit fixes in Chrome: 1 (pause), 2 (background tab) and 3 (Settings reach pages) work. Two problems:
+- [x] **"I don't see where to set the theme to dark."** It was only in Settings → Appearance. The user chose a control in the popup (branch `fix/popup-theme`): Auto, Light, Dark buttons under the actions. They write the same `readerBuddyPrefs.theme`, so the popup, Settings, reader page and open players follow. Test: `extension.test.py` part 6 clicks Dark and checks the popup, the stored setting and an open player.
+
 ## Popup, on/off switch, lighter paper (2026-12-08, branch `feat/popup-and-switch`)
 
 User feedback: the beige should be lighter, to sit with a white page; is there a dark mode; the popup's Stop is useless; "Read this page" and "Read selected text" should be one button; audit the on/off switch so it really turns things off.

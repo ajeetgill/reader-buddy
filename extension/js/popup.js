@@ -95,6 +95,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     inspectTab();
   });
 
+  // Theme: the same setting as Settings → Theme. page-theme.js repaints this
+  // popup; open pages repaint their player (content.js applyStoredPreferences).
+  const themeButtons = [...document.querySelectorAll('[data-theme-choice]')];
+  function showTheme(theme) {
+    for (const b of themeButtons) b.setAttribute('aria-checked', String(b.dataset.themeChoice === theme));
+  }
+  const { readerBuddyPrefs } = await chrome.storage.local.get(['readerBuddyPrefs']);
+  showTheme((readerBuddyPrefs && readerBuddyPrefs.theme) || 'auto');
+  for (const b of themeButtons) {
+    b.addEventListener('click', async () => {
+      const theme = b.dataset.themeChoice;
+      showTheme(theme);
+      const { readerBuddyPrefs: current } = await chrome.storage.local.get(['readerBuddyPrefs']);
+      await chrome.storage.local.set({ readerBuddyPrefs: { ...ReaderBuddyPrefs.migrate(current || {}), theme } });
+    });
+  }
+
   optionsLink.addEventListener('click', (e) => {
     e.preventDefault();
     chrome.runtime.openOptionsPage();

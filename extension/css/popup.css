@@ -122,6 +122,37 @@ button:disabled {
   cursor: not-allowed;
 }
 
+/* Theme: Auto / Light / Dark, the same setting as Settings → Theme */
+.theme-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--rb-ink-soft);
+  padding-top: 4px;
+  border-top: 1px solid var(--rb-rule);
+}
+.theme-choices {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--rb-control-edge);
+  border-radius: 999px;
+}
+.theme-choices button {
+  width: 30px;
+  height: 24px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--rb-ink-soft);
+}
+.theme-choices button:hover:not([aria-checked="true"]) { background: var(--rb-paper-2); color: var(--rb-ink); }
+.theme-choices button[aria-checked="true"] { background: var(--rb-accent); color: var(--rb-on-accent); }
+
 .options-link {
   display: block;
   text-align: center;

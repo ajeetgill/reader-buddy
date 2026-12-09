@@ -24,8 +24,18 @@
       <button id="open-file">Open a file…</button>
     </div>
 
+    <div class="theme-row">
+      <span class="theme-label" id="theme-label">Theme</span>
+      <div class="theme-choices" role="radiogroup" aria-labelledby="theme-label">
+        <button type="button" role="radio" data-theme-choice="auto" title="Auto (follow system)" aria-label="Auto (follow system)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button>
+        <button type="button" role="radio" data-theme-choice="light" title="Light" aria-label="Light"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-17.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg></button>
+        <button type="button" role="radio" data-theme-choice="dark" title="Dark" aria-label="Dark"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg></button>
+      </div>
+    </div>
+
     <a class="options-link" href="#" id="open-options">Settings</a>
   </div>
+  <script src="js/preferences.js"></script>
   <script src="js/popup.js"></script>
 </body>
 </html>

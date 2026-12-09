@@ -288,10 +288,15 @@ async def switched_off(p, ext):
         state = await popup.evaluate("({ status: document.getElementById('status').textContent, read: document.getElementById('read').disabled })")
         badge = await sw.evaluate("chrome.action.getBadgeText({})")
         print(ok(state['status'] != 'Switched off' and not state['read'] and badge == ''), f'popup: switching on again enables Read {state}')
-        await sw.evaluate("chrome.storage.local.get('readerBuddyPrefs').then(({ readerBuddyPrefs: p }) => chrome.storage.local.set({ readerBuddyPrefs: { ...(p || {}), theme: 'dark' } }))")
-        await popup.emulate_media(color_scheme='light'); await asyncio.sleep(0.4)
+        await popup.emulate_media(color_scheme='light')
+        checked = await popup.evaluate("document.querySelector('[data-theme-choice][aria-checked=\"true\"]')?.dataset.themeChoice")
+        await popup.locator('[data-theme-choice="dark"]').click(); await asyncio.sleep(0.5)
         bg = await popup.evaluate("getComputedStyle(document.body).backgroundColor")
-        print(ok(bg == 'rgb(23, 29, 25)'), f'Settings → Theme: Dark applies to the popup even on a light system ({bg})')
+        stored = await sw.evaluate("chrome.storage.local.get('readerBuddyPrefs').then(r => (r.readerBuddyPrefs || {}).theme)")
+        await page.evaluate("getSelection().removeAllRanges()"); await select_paragraph(page)
+        player = await page.evaluate("document.querySelector('.reader-buddy-widget')?.getAttribute('data-theme')")
+        print(ok(checked == 'auto' and bg == 'rgb(23, 29, 25)' and stored == 'dark' and player == 'dark'),
+              f'popup theme control: Auto shown at first; Dark saves the setting, darkens the popup and the player on a light system (was {checked}; popup {bg}; stored {stored}; player {player})')
         await popup.close()
     finally:
         await ctx.close()

@@ -65,5 +65,3 @@ installed if it differs from `python3`.
 `fixtures/` holds the sample PDFs and Word document. They're made by the scripts in `fixtures/make/` (they need `reportlab`), so they can be regenerated or extended.
 
 `fixtures/engine-chunking.json` holds what the Python server's chunking functions return for some sample texts (`fixtures/make/make_engine_fixtures.py`, run with `backend/venv/bin/python`); the built-in voice must match it. `fixtures/engine-kokoro.json` holds phonemes and phoneme durations recorded from the model (`fixtures/make/make_kokoro_fixture.mjs`).
-
-The older `crossfade-test-*` and `performance-validation.js` files are manual browser checks from the crossfading work; `npm test` doesn't run them.
